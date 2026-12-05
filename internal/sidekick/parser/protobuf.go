@@ -16,11 +16,13 @@ package parser
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -35,6 +37,11 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/pluginpb"
+)
+
+var (
+	errNoExplicitProtoFiles      = errors.New("explicit proto files list contains no valid file paths")
+	errExplicitProtoFileNotFound = errors.New("explicit proto file not found in protoc descriptor output")
 )
 
 // ParseProtobuf reads Protobuf specifications and converts them into
@@ -52,8 +59,7 @@ func ParseProtobuf(cfg *ModelConfig) (*api.API, error) {
 			return nil, err
 		}
 	} else {
-		source := cfg.SpecificationSource
-		request, err = codeGeneratorRequestFromSource(source, cfg.Source, cfg.Protoc)
+		request, err = codeGeneratorRequestFromConfig(cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -86,14 +92,54 @@ func codeGeneratorRequestFromDescriptors(descriptorFiles, generateFiles string) 
 	}, nil
 }
 
-// Create a temporary files to store `protoc`'s output.
+// Create a temporary file to store `protoc`'s output.
 func codeGeneratorRequestFromSource(source string, sourceCfg *sources.SourceConfig, pc *config.Protoc) (*pluginpb.CodeGeneratorRequest, error) {
-	files, err := protobuf.DetermineInputFiles(source, sourceCfg)
-	if err != nil {
-		return nil, err
+	return codeGeneratorRequestFromConfig(&ModelConfig{
+		SpecificationSource: source,
+		Source:              sourceCfg,
+		Protoc:              pc,
+	})
+}
+
+func codeGeneratorRequestFromConfig(cfg *ModelConfig) (*pluginpb.CodeGeneratorRequest, error) {
+	var (
+		files []string
+		exact bool
+		err   error
+	)
+	if len(cfg.ExplicitProtoFiles) > 0 {
+		exact = true
+		files = make([]string, 0, len(cfg.ExplicitProtoFiles))
+		for _, f := range cfg.ExplicitProtoFiles {
+			if nf := normalizeProtoPath(f); nf != "" {
+				files = append(files, nf)
+			}
+		}
+		if len(files) == 0 {
+			return nil, errNoExplicitProtoFiles
+		}
+	} else {
+		files, err = protobuf.DetermineInputFiles(cfg.SpecificationSource, cfg.Source)
+		if err != nil {
+			return nil, err
+		}
 	}
 
-	contents, err := runProtoc(files, sourceCfg, pc)
+	protocFiles := slices.Clone(files)
+	seen := make(map[string]bool, len(protocFiles))
+	for _, f := range protocFiles {
+		seen[normalizeProtoPath(f)] = true
+	}
+	for _, extra := range cfg.ExtraProtoFiles {
+		nf := normalizeProtoPath(extra)
+		if nf == "" || seen[nf] {
+			continue
+		}
+		seen[nf] = true
+		protocFiles = append(protocFiles, nf)
+	}
+
+	contents, err := runProtoc(protocFiles, cfg.Source, cfg.Protoc, cfg.ExtraImportPaths)
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +149,15 @@ func codeGeneratorRequestFromSource(source string, sourceCfg *sources.SourceConf
 		return nil, err
 	}
 
-	target := matchDescriptorsToFiles(descriptors.File, files)
+	var target []*descriptorpb.FileDescriptorProto
+	if exact {
+		target, err = matchDescriptorsExact(descriptors.File, files)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		target = matchDescriptorsToFiles(descriptors.File, files)
+	}
 
 	return &pluginpb.CodeGeneratorRequest{
 		FileToGenerate:        files,
@@ -111,6 +165,18 @@ func codeGeneratorRequestFromSource(source string, sourceCfg *sources.SourceConf
 		ProtoFile:             descriptors.File,
 		CompilerVersion:       newCompilerVersion(),
 	}, nil
+}
+
+func normalizeProtoPath(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	cleaned := filepath.ToSlash(filepath.Clean(p))
+	if cleaned == "." {
+		return ""
+	}
+	return strings.TrimPrefix(cleaned, "./")
 }
 
 func loadDescriptorSet(descriptorFiles string) ([]*descriptorpb.FileDescriptorProto, error) {
@@ -158,7 +224,7 @@ func filterTargetDescriptors(allFiles []*descriptorpb.FileDescriptorProto, gener
 	return target, nil
 }
 
-func runProtoc(files []string, sourceCfg *sources.SourceConfig, pc *config.Protoc) ([]byte, error) {
+func runProtoc(files []string, sourceCfg *sources.SourceConfig, pc *config.Protoc, extraImportPaths []string) ([]byte, error) {
 	tempFile, err := os.CreateTemp("", "protoc-out-")
 	if err != nil {
 		return nil, err
@@ -174,13 +240,21 @@ func runProtoc(files []string, sourceCfg *sources.SourceConfig, pc *config.Proto
 		"--retain_options",
 		"--descriptor_set_out", tempFile.Name(),
 	}
+	seenRoots := map[string]bool{}
+	addProtoPath := func(dir string) {
+		if dir == "" || seenRoots[dir] {
+			return
+		}
+		seenRoots[dir] = true
+		args = append(args, "--proto_path", dir)
+	}
 	if sourceCfg != nil {
 		for _, root := range sourceCfg.ActiveRoots {
-			if path := sourceCfg.Root(root); path != "" {
-				args = append(args, "--proto_path")
-				args = append(args, path)
-			}
+			addProtoPath(sourceCfg.Root(root))
 		}
+	}
+	for _, dir := range extraImportPaths {
+		addProtoPath(dir)
 	}
 
 	args = append(args, files...)
@@ -199,6 +273,22 @@ func runProtoc(files []string, sourceCfg *sources.SourceConfig, pc *config.Proto
 	}
 
 	return os.ReadFile(tempFile.Name())
+}
+
+func matchDescriptorsExact(descriptors []*descriptorpb.FileDescriptorProto, files []string) ([]*descriptorpb.FileDescriptorProto, error) {
+	byName := make(map[string]*descriptorpb.FileDescriptorProto, len(descriptors))
+	for _, pb := range descriptors {
+		byName[pb.GetName()] = pb
+	}
+	target := make([]*descriptorpb.FileDescriptorProto, 0, len(files))
+	for _, filename := range files {
+		pb, ok := byName[filename]
+		if !ok {
+			return nil, fmt.Errorf("%w: %q", errExplicitProtoFileNotFound, filename)
+		}
+		target = append(target, pb)
+	}
+	return target, nil
 }
 
 func matchDescriptorsToFiles(descriptors []*descriptorpb.FileDescriptorProto, files []string) []*descriptorpb.FileDescriptorProto {
@@ -270,10 +360,16 @@ const (
 	enumDescriptorVisibility    = 6
 )
 
+type protoSourceLocation struct {
+	line        int
+	rawComments string
+}
+
 func makeAPIForProtobuf(serviceConfig *serviceconfig.Service, req *pluginpb.CodeGeneratorRequest) (*api.API, error) {
 	var (
-		mixinFileDesc       []*descriptorpb.FileDescriptorProto
-		enabledMixinMethods mixinMethods = make(map[string]bool)
+		mixinFileDesc        []*descriptorpb.FileDescriptorProto
+		enabledMixinMethods  mixinMethods = make(map[string]bool)
+		httpRuleMixinMethods mixinMethods = make(map[string]bool)
 	)
 	result := api.NewAPIBuilder()
 	if serviceConfig != nil {
@@ -282,34 +378,52 @@ func makeAPIForProtobuf(serviceConfig *serviceconfig.Service, req *pluginpb.Code
 			result.WithDescription(serviceConfig.Documentation.Summary)
 		}
 		withLongrunning := requiresLongrunningMixin(req)
-		enabledMixinMethods, mixinFileDesc = loadMixins(serviceConfig, withLongrunning)
+		enabledMixinMethods, httpRuleMixinMethods, mixinFileDesc = loadMixinsForRequest(serviceConfig, req, withLongrunning)
 		names := svcconfig.ExtractPackageName(serviceConfig)
 		if names != nil {
 			result.WithPackageName(names.PackageName)
 		}
 	}
 
+	// Record primary proto filenames targeted for generation.
+	if srcFiles := req.GetSourceFileDescriptors(); len(srcFiles) > 0 {
+		serviceProtoFiles := make([]string, 0, len(srcFiles))
+		for _, f := range srcFiles {
+			if name := f.GetName(); name != "" {
+				serviceProtoFiles = append(serviceProtoFiles, name)
+			}
+		}
+		if len(serviceProtoFiles) > 0 {
+			result.WithServiceProtoFiles(serviceProtoFiles...)
+		}
+	} else if len(req.GetFileToGenerate()) > 0 {
+		result.WithServiceProtoFiles(req.GetFileToGenerate()...)
+	}
+
 	// First we need to add all the message and enums types to the
 	// `state.MessageByID` and `state.EnumByID` symbol tables. We may not need
 	// to generate these elements, but we need them to be available to generate
 	// any RPC that uses them.
-	// Keep trimmed Documentation() extraction scoped to SourceFileDescriptors,
-	// while extracting source lines across all req.GetProtoFile().
+	// Keep trimmed Documentation() extraction scoped to SourceFileDescriptors
+	// for backward compatibility with existing codecs, while extracting
+	// source locations and untrimmed RawDocumentation across all req.GetProtoFile().
 	fileComments := map[*descriptorpb.FileDescriptorProto]map[string]string{}
 	for _, f := range req.GetSourceFileDescriptors() {
 		fileComments[f] = extractSourceComments(f)
 	}
 
-	seenProtoFiles := make(map[string]bool, len(req.GetProtoFile()))
+	protoFileByName := make(map[string]*descriptorpb.FileDescriptorProto, len(req.GetProtoFile()))
+	fileLocations := make(map[*descriptorpb.FileDescriptorProto]map[string]protoSourceLocation, len(req.GetProtoFile()))
 	allFiles := make([]*descriptorpb.FileDescriptorProto, 0, len(req.GetProtoFile())+len(mixinFileDesc))
 	for _, f := range req.GetProtoFile() {
-		seenProtoFiles[f.GetName()] = true
+		protoFileByName[f.GetName()] = f
+		fileLocations[f] = extractSourceLocations(f)
 		allFiles = append(allFiles, f)
 	}
 	// Deduplicate mixinFileDesc against req.GetProtoFile() so protoc-compiled
-	// descriptors (with SourceCodeInfo) take precedence over compiled Go descriptors.
+	// descriptors with full SourceCodeInfo always win over compiled Go descriptors.
 	for _, mf := range mixinFileDesc {
-		if seenProtoFiles[mf.GetName()] {
+		if _, exists := protoFileByName[mf.GetName()]; exists {
 			continue
 		}
 		allFiles = append(allFiles, mf)
@@ -319,17 +433,21 @@ func makeAPIForProtobuf(serviceConfig *serviceconfig.Service, req *pluginpb.Code
 	for _, f := range allFiles {
 		fFQN := "." + f.GetPackage()
 		comments := fileComments[f]
-		indexFileSourceLocations(result, f)
+		locs := fileLocations[f]
+		if name := f.GetName(); name != "" && len(f.GetDependency()) > 0 {
+			result.AddFileDependencies(name, f.GetDependency()...)
+		}
+		indexFileSourceLocations(result, f, locs)
 		for i, m := range f.MessageType {
 			mFQN := fFQN + "." + m.GetName()
-			if _, err := processMessage(result, m, mFQN, f.GetPackage(), isProto2(f), nil, comments, []int32{fileDescriptorMessageType, int32(i)}); err != nil {
+			if _, err := processMessage(result, m, mFQN, f.GetPackage(), isProto2(f), nil, comments, locs, []int32{fileDescriptorMessageType, int32(i)}); err != nil {
 				return nil, err
 			}
 		}
 
 		for i, e := range f.EnumType {
 			eFQN := fFQN + "." + e.GetName()
-			_ = processEnum(result, e, eFQN, f.GetPackage(), nil, comments, []int32{fileDescriptorEnumType, int32(i)})
+			_ = processEnum(result, e, eFQN, f.GetPackage(), nil, comments, locs, []int32{fileDescriptorEnumType, int32(i)})
 		}
 		resources, err := processFileResourceDefinitions(f)
 		if err != nil {
@@ -360,34 +478,50 @@ func makeAPIForProtobuf(serviceConfig *serviceconfig.Service, req *pluginpb.Code
 	})
 	result.WithResourceDefinitions(resourceDefs...)
 
-	// Collect all mixin methods enabled for services in this API.
+	// Collect all mixin methods enabled for services in this API, preferring
+	// protoc-compiled descriptors from req.GetProtoFile() when available so
+	// SourceCodeInfo (raw comments and line numbers) is preserved.
 	type mixinMethodSpec struct {
-		proto      *descriptorpb.MethodDescriptorProto
-		mixin      *api.Service
-		serviceID  string
-		apiVersion string
+		proto         *descriptorpb.MethodDescriptorProto
+		mixin         *api.Service
+		serviceID     string
+		apiVersion    string
+		rawDoc        string
+		fromHTTPRules bool
 	}
 	var mixinSpecs []mixinMethodSpec
-	for _, f := range mixinFileDesc {
+	for _, mf := range mixinFileDesc {
+		f := mf
+		if pf, exists := protoFileByName[mf.GetName()]; exists {
+			f = pf
+		}
+		locs := fileLocations[f]
 		fFQN := "." + f.GetPackage()
-		for _, mixinProto := range f.Service {
+		for si, mixinProto := range f.Service {
 			sFQN := fFQN + "." + mixinProto.GetName()
-			mixin := processService(result, mixinProto, sFQN, f.GetPackage(), "", nil)
+			sPath := []int32{fileDescriptorService, int32(si)}
+			sLoc := lookupLocation(locs, sPath)
 			apiVersion := parseAPIVersion(sFQN, mixinProto.GetOptions())
-			for _, m := range mixinProto.Method {
+			mixin := processService(result, mixinProto, sFQN, f.GetPackage(), "", sLoc.rawComments, apiVersion, nil)
+			for mi, m := range mixinProto.Method {
 				originalFQN := sFQN + "." + m.GetName()
 				if !enabledMixinMethods[originalFQN] {
 					continue
 				}
+				mLoc := lookupLocation(locs, append(slices.Clip(sPath), serviceDescriptorProtoMethod, int32(mi)))
 				mixinSpecs = append(mixinSpecs, mixinMethodSpec{
-					proto:      m,
-					mixin:      mixin,
-					serviceID:  sFQN,
-					apiVersion: apiVersion,
+					proto:         m,
+					mixin:         mixin,
+					serviceID:     sFQN,
+					apiVersion:    apiVersion,
+					rawDoc:        mLoc.rawComments,
+					fromHTTPRules: httpRuleMixinMethods[originalFQN],
 				})
 			}
 		}
 	}
+
+	configuredAutoPopulated := autoPopulatedFields(serviceConfig)
 
 	// Then we need to add the messages, enums and services to the list of
 	// elements to be generated.
@@ -395,6 +529,7 @@ func makeAPIForProtobuf(serviceConfig *serviceconfig.Service, req *pluginpb.Code
 		var fileServices []*api.Service
 		fFQN := "." + f.GetPackage()
 		comments := fileComments[f]
+		locs := fileLocations[f]
 
 		opts := f.GetOptions()
 		value, err := protobufUpdateFileOption(result.CsharpNamespace(), opts.GetCsharpNamespace())
@@ -441,18 +576,26 @@ func makeAPIForProtobuf(serviceConfig *serviceconfig.Service, req *pluginpb.Code
 		for si, s := range f.Service {
 			sFQN := fFQN + "." + s.GetName()
 			sPath := []int32{fileDescriptorService, int32(si)}
+			sLoc := lookupLocation(locs, sPath)
 			apiVersion := parseAPIVersion(sFQN, s.GetOptions())
 			var methods []*api.Method
 			for mi, m := range s.Method {
 				mFQN := sFQN + "." + m.GetName()
-				mDoc := lookupComment(comments, append(sPath, serviceDescriptorProtoMethod, int32(mi)))
-				method, err := processMethod(result, m, mFQN, f.GetPackage(), sFQN, apiVersion, mDoc)
+				mPath := append(slices.Clip(sPath), serviceDescriptorProtoMethod, int32(mi))
+				mDoc := lookupComment(comments, mPath)
+				mLoc := lookupLocation(locs, mPath)
+				method, err := processMethod(result, m, mFQN, f.GetPackage(), sFQN, apiVersion, mDoc, mLoc.rawComments, configuredAutoPopulated[mFQN])
 				if err != nil {
 					return nil, err
 				}
 				methods = append(methods, method)
 			}
 			for _, spec := range mixinSpecs {
+				if spec.serviceID == sFQN {
+					// Never mix a service into itself (e.g. standalone
+					// google.longrunning.Operations or google.iam.v1.IAMPolicy).
+					continue
+				}
 				mFQN := sFQN + "." + spec.proto.GetName()
 				if result.Method(mFQN) != nil {
 					// The method already exists. This happens when services
@@ -461,13 +604,17 @@ func makeAPIForProtobuf(serviceConfig *serviceconfig.Service, req *pluginpb.Code
 					continue
 				}
 				originalFQN := spec.serviceID + "." + spec.proto.GetName()
-				method, err := processMixinMethod(result, spec.proto, mFQN, originalFQN, f.GetPackage(), spec.serviceID, spec.apiVersion, spec.mixin, serviceConfig)
+				autoPopNames := configuredAutoPopulated[originalFQN]
+				if len(autoPopNames) == 0 {
+					autoPopNames = configuredAutoPopulated[mFQN]
+				}
+				method, err := processMixinMethod(result, spec.proto, mFQN, originalFQN, f.GetPackage(), spec.serviceID, spec.apiVersion, spec.rawDoc, spec.fromHTTPRules, autoPopNames, spec.mixin, serviceConfig)
 				if err != nil {
 					return nil, err
 				}
 				methods = append(methods, method)
 			}
-			service := processService(result, s, sFQN, f.GetPackage(), lookupComment(comments, sPath), methods)
+			service := processService(result, s, sFQN, f.GetPackage(), lookupComment(comments, sPath), sLoc.rawComments, apiVersion, methods)
 			fileServices = append(fileServices, service)
 		}
 		result.AppendService(fileServices...)
@@ -600,41 +747,46 @@ func normalizeTypes(model *api.APIBuilder, in *descriptorpb.FieldDescriptorProto
 	}
 }
 
-func processService(model *api.APIBuilder, s *descriptorpb.ServiceDescriptorProto, sFQN, packagez, doc string, methods []*api.Method) *api.Service {
+func processService(model *api.APIBuilder, s *descriptorpb.ServiceDescriptorProto, sFQN, packagez, doc, rawDoc, apiVersion string, methods []*api.Method) *api.Service {
 	service := api.NewServiceBuilder().
 		WithName(s.GetName()).
 		WithID(sFQN).
 		WithPackage(packagez).
 		WithDocumentation(doc).
 		WithDefaultHost(parseDefaultHost(s.GetOptions())).
+		WithOAuthScopes(parseOAuthScopes(s.GetOptions())...).
+		WithAPIVersion(apiVersion).
 		WithDeprecated(s.GetOptions().GetDeprecated()).
+		WithRawDocumentation(rawDoc).
 		WithMethods(methods...).
 		Build()
 	model.AddService(service)
 	return service
 }
 
-func processMethod(model *api.APIBuilder, m *descriptorpb.MethodDescriptorProto, mFQN, packagez, serviceID, apiVersion, doc string) (*api.Method, error) {
+func processMethod(model *api.APIBuilder, m *descriptorpb.MethodDescriptorProto, mFQN, packagez, serviceID, apiVersion, doc, rawDoc string, configuredAutoPopulated []string) (*api.Method, error) {
 	pathInfo, err := parsePathInfo(m, model)
 	if err != nil {
 		return nil, fmt.Errorf("unsupported http method for %q: %w", mFQN, err)
 	}
-	return buildProtobufMethod(model, m, mFQN, packagez, serviceID, apiVersion, doc, pathInfo)
+	rawHTTP := parseMethodRawHTTP(m)
+	return buildProtobufMethod(model, m, mFQN, packagez, serviceID, apiVersion, doc, rawDoc, pathInfo, rawHTTP, false, configuredAutoPopulated)
 }
 
-func processMixinMethod(model *api.APIBuilder, m *descriptorpb.MethodDescriptorProto, mFQN, originalFQN, packagez, serviceID, apiVersion string, mixin *api.Service, serviceConfig *serviceconfig.Service) (*api.Method, error) {
+func processMixinMethod(model *api.APIBuilder, m *descriptorpb.MethodDescriptorProto, mFQN, originalFQN, packagez, serviceID, apiVersion, rawDoc string, fromHTTPRules bool, configuredAutoPopulated []string, mixin *api.Service, serviceConfig *serviceconfig.Service) (*api.Method, error) {
 	defaultPathInfo, err := parsePathInfo(m, model)
 	if err != nil {
 		return nil, fmt.Errorf("unsupported http method for %q: %w", mFQN, err)
 	}
-	pathInfo, doc, err := serviceConfigMethodOverrides(mFQN, originalFQN, m.GetInputType(), defaultPathInfo, serviceConfig, model, mixin)
+	defaultRawHTTP := parseMethodRawHTTP(m)
+	pathInfo, rawHTTP, doc, err := serviceConfigMethodOverrides(mFQN, originalFQN, m.GetInputType(), defaultPathInfo, defaultRawHTTP, serviceConfig, model, mixin)
 	if err != nil {
 		return nil, err
 	}
-	return buildProtobufMethod(model, m, mFQN, packagez, serviceID, apiVersion, doc, pathInfo)
+	return buildProtobufMethod(model, m, mFQN, packagez, serviceID, apiVersion, doc, rawDoc, pathInfo, rawHTTP, fromHTTPRules, configuredAutoPopulated)
 }
 
-func buildProtobufMethod(model *api.APIBuilder, m *descriptorpb.MethodDescriptorProto, mFQN, packagez, serviceID, apiVersion, doc string, pathInfo *api.PathInfo) (*api.Method, error) {
+func buildProtobufMethod(model *api.APIBuilder, m *descriptorpb.MethodDescriptorProto, mFQN, packagez, serviceID, apiVersion, doc, rawDoc string, pathInfo *api.PathInfo, rawHTTP *api.RawHTTPRule, fromHTTPRules bool, configuredAutoPopulated []string) (*api.Method, error) {
 	routing, err := parseRoutingAnnotations(mFQN, m)
 	if err != nil {
 		return nil, fmt.Errorf("cannot parse routing annotations for %q: %w", mFQN, err)
@@ -642,6 +794,10 @@ func buildProtobufMethod(model *api.APIBuilder, m *descriptorpb.MethodDescriptor
 	inputTypeID := m.GetInputType()
 	outputTypeID := m.GetOutputType()
 	signatures, err := protobufMethodSignatures(m)
+	if err != nil {
+		return nil, err
+	}
+	rawSignatures, err := protobufRawMethodSignatures(m)
 	if err != nil {
 		return nil, err
 	}
@@ -656,11 +812,19 @@ func buildProtobufMethod(model *api.APIBuilder, m *descriptorpb.MethodDescriptor
 		WithClientSideStreaming(m.GetClientStreaming()).
 		WithServerSideStreaming(m.GetServerStreaming()).
 		WithOperationInfo(parseOperationInfo(packagez, m)).
+		WithOperationService(parseOperationService(m)).
 		WithRouting(routing).
+		WithRawRoutingParameters(parseRawRoutingParameters(m)...).
+		WithRawHTTP(rawHTTP).
+		WithMixinFromHTTPRules(fromHTTPRules).
 		WithReturnsEmpty(outputTypeID == ".google.protobuf.Empty").
 		WithSourceServiceID(serviceID).
 		WithAPIVersion(apiVersion).
 		WithSignatures(signatures).
+		WithRawMethodSignatures(rawSignatures...).
+		WithConfiguredAutoPopulatedFieldNames(configuredAutoPopulated...).
+		WithIdempotencyLevel(int32(m.GetOptions().GetIdempotencyLevel())).
+		WithRawDocumentation(rawDoc).
 		Build()
 	model.AddMethod(method)
 	return method, nil
@@ -671,14 +835,30 @@ func isProto2(f *descriptorpb.FileDescriptorProto) bool {
 	return f.GetSyntax() == "" || f.GetSyntax() == "proto2"
 }
 
-func processMessage(model *api.APIBuilder, m *descriptorpb.DescriptorProto, mFQN, packagez string, proto2 bool, parent *api.Message, comments map[string]string, pathPrefix []int32) (*api.Message, error) {
+func fieldHasPresence(mf *descriptorpb.FieldDescriptorProto, proto2 bool) bool {
+	if mf.GetLabel() == descriptorpb.FieldDescriptorProto_LABEL_REPEATED {
+		return false
+	}
+	if mf.GetType() == descriptorpb.FieldDescriptorProto_TYPE_MESSAGE ||
+		mf.GetType() == descriptorpb.FieldDescriptorProto_TYPE_GROUP {
+		return true
+	}
+	if mf.OneofIndex != nil || mf.GetProto3Optional() {
+		return true
+	}
+	return proto2
+}
+
+func processMessage(model *api.APIBuilder, m *descriptorpb.DescriptorProto, mFQN, packagez string, proto2 bool, parent *api.Message, comments map[string]string, locs map[string]protoSourceLocation, pathPrefix []int32) (*api.Message, error) {
+	mLoc := lookupLocation(locs, pathPrefix)
 	mb := api.NewMessageBuilder().
 		WithName(m.GetName()).
 		WithID(mFQN).
 		WithParent(parent).
 		WithPackage(packagez).
 		WithDocumentation(lookupComment(comments, pathPrefix)).
-		WithDeprecated(m.GetOptions().GetDeprecated())
+		WithDeprecated(m.GetOptions().GetDeprecated()).
+		WithRawDocumentation(mLoc.rawComments)
 	message := mb.Build()
 	model.AddMessage(message)
 
@@ -690,13 +870,14 @@ func processMessage(model *api.APIBuilder, m *descriptorpb.DescriptorProto, mFQN
 	if len(m.GetNestedType()) > 0 {
 		for i, nm := range m.GetNestedType() {
 			nmFQN := mFQN + "." + nm.GetName()
+			nPath := append(slices.Clip(pathPrefix), messageDescriptorNestedType, int32(i))
 			if nm.GetOptions().GetMapEntry() {
-				if err := processMapEntry(model, nm, nmFQN); err != nil {
+				if err := processMapEntry(model, nm, nmFQN, locs, nPath); err != nil {
 					return nil, err
 				}
 				continue
 			}
-			nmsg, err := processMessage(model, nm, nmFQN, packagez, proto2, message, comments, append(pathPrefix, messageDescriptorNestedType, int32(i)))
+			nmsg, err := processMessage(model, nm, nmFQN, packagez, proto2, message, comments, locs, nPath)
 			if err != nil {
 				return nil, err
 			}
@@ -705,18 +886,23 @@ func processMessage(model *api.APIBuilder, m *descriptorpb.DescriptorProto, mFQN
 	}
 	for i, e := range m.GetEnumType() {
 		eFQN := mFQN + "." + e.GetName()
-		e := processEnum(model, e, eFQN, packagez, message, comments, append(pathPrefix, messageDescriptorEnum, int32(i)))
+		e := processEnum(model, e, eFQN, packagez, message, comments, locs, append(slices.Clip(pathPrefix), messageDescriptorEnum, int32(i)))
 		mb.AddEnum(e)
 	}
 	oneOfBuilders := make([]*api.OneOfBuilder, len(m.OneofDecl))
 	for i, oneof := range m.OneofDecl {
+		oPath := append(slices.Clip(pathPrefix), messageDescriptorOneOf, int32(i))
+		oLoc := lookupLocation(locs, oPath)
 		oneOfBuilders[i] = api.NewOneOfBuilder().
 			WithName(oneof.GetName()).
 			WithID(mFQN + "." + oneof.GetName()).
-			WithDocumentation(lookupComment(comments, append(pathPrefix, messageDescriptorOneOf, int32(i))))
+			WithDocumentation(lookupComment(comments, oPath)).
+			WithRawDocumentation(oLoc.rawComments)
 	}
 	for i, mf := range m.Field {
-		field, err := processField(model, mf, mFQN, proto2, lookupComment(comments, append(pathPrefix, messageDescriptorField, int32(i))))
+		fPath := append(slices.Clip(pathPrefix), messageDescriptorField, int32(i))
+		fLoc := lookupLocation(locs, fPath)
+		field, err := processField(model, mf, mFQN, proto2, lookupComment(comments, fPath), fLoc)
 		if err != nil {
 			return nil, err
 		}
@@ -737,7 +923,7 @@ func processMessage(model *api.APIBuilder, m *descriptorpb.DescriptorProto, mFQN
 	return message, nil
 }
 
-func processField(model *api.APIBuilder, mf *descriptorpb.FieldDescriptorProto, mFQN string, proto2 bool, doc string) (*api.Field, error) {
+func processField(model *api.APIBuilder, mf *descriptorpb.FieldDescriptorProto, mFQN string, proto2 bool, doc string, loc protoSourceLocation) (*api.Field, error) {
 	isProtoOptional := mf.Proto3Optional != nil && *mf.Proto3Optional
 	isOneOf := mf.OneofIndex != nil && !isProtoOptional
 	fieldID := mFQN + "." + mf.GetName()
@@ -750,6 +936,10 @@ func processField(model *api.APIBuilder, mf *descriptorpb.FieldDescriptorProto, 
 		WithOptional(isProtoOptional).
 		WithIsOneOf(isOneOf).
 		WithAutoPopulated(protobufIsAutoPopulated(mf)).
+		WithFormatUUID4(protobufFieldFormatUUID4(mf)).
+		WithNumber(mf.GetNumber()).
+		WithHasPresence(fieldHasPresence(mf, proto2)).
+		WithRawDocumentation(loc.rawComments).
 		WithBehavior(protobufFieldBehavior(mf)...)
 	if err := processResourceReference(mf, fieldID, fb); err != nil {
 		return nil, err
@@ -762,10 +952,11 @@ func processField(model *api.APIBuilder, mf *descriptorpb.FieldDescriptorProto, 
 	return fb.Build(), nil
 }
 
-func processMapEntry(model *api.APIBuilder, nm *descriptorpb.DescriptorProto, nmFQN string) error {
+func processMapEntry(model *api.APIBuilder, nm *descriptorpb.DescriptorProto, nmFQN string, locs map[string]protoSourceLocation, pathPrefix []int32) error {
 	var keyField, valueField *api.Field
-	for _, mf := range nm.Field {
-		field, err := processField(model, mf, nmFQN, false, "")
+	for i, mf := range nm.Field {
+		fLoc := lookupLocation(locs, append(slices.Clip(pathPrefix), messageDescriptorField, int32(i)))
+		field, err := processField(model, mf, nmFQN, false, "", fLoc)
 		if err != nil {
 			return err
 		}
@@ -875,14 +1066,17 @@ func processResourceReference(f *descriptorpb.FieldDescriptorProto, fieldID stri
 	return nil
 }
 
-func processEnum(model *api.APIBuilder, e *descriptorpb.EnumDescriptorProto, eFQN, packagez string, parent *api.Message, comments map[string]string, pathPrefix []int32) *api.Enum {
+func processEnum(model *api.APIBuilder, e *descriptorpb.EnumDescriptorProto, eFQN, packagez string, parent *api.Message, comments map[string]string, locs map[string]protoSourceLocation, pathPrefix []int32) *api.Enum {
 	var values []*api.EnumValue
 	for i, ev := range e.Value {
+		evPath := append(slices.Clip(pathPrefix), enumDescriptorValue, int32(i))
+		evLoc := lookupLocation(locs, evPath)
 		enumValue := api.NewEnumValueBuilder().
 			WithName(ev.GetName()).
 			WithNumber(ev.GetNumber()).
-			WithDocumentation(lookupComment(comments, append(pathPrefix, enumDescriptorValue, int32(i)))).
+			WithDocumentation(lookupComment(comments, evPath)).
 			WithDeprecated(ev.GetOptions().GetDeprecated()).
+			WithRawDocumentation(evLoc.rawComments).
 			Build()
 		values = append(values, enumValue)
 	}
@@ -901,6 +1095,7 @@ func processEnum(model *api.APIBuilder, e *descriptorpb.EnumDescriptorProto, eFQ
 	}
 	unique := slices.Collect(maps.Values(numbers))
 	slices.SortFunc(unique, func(a, b *api.EnumValue) int { return int(a.Number() - b.Number()) })
+	eLoc := lookupLocation(locs, pathPrefix)
 	enum := api.NewEnumBuilder().
 		WithName(e.GetName()).
 		WithID(eFQN).
@@ -908,6 +1103,7 @@ func processEnum(model *api.APIBuilder, e *descriptorpb.EnumDescriptorProto, eFQ
 		WithPackage(packagez).
 		WithDocumentation(lookupComment(comments, pathPrefix)).
 		WithDeprecated(e.GetOptions().GetDeprecated()).
+		WithRawDocumentation(eLoc.rawComments).
 		WithValues(values...).
 		WithUniqueNumberValues(unique...).
 		Build()
@@ -927,27 +1123,31 @@ func extractSourceComments(f *descriptorpb.FileDescriptorProto) map[string]strin
 	return comments
 }
 
-func extractSourceLines(f *descriptorpb.FileDescriptorProto) map[string]int {
-	lines := map[string]int{}
+func extractSourceLocations(f *descriptorpb.FileDescriptorProto) map[string]protoSourceLocation {
+	locations := map[string]protoSourceLocation{}
 	for _, loc := range f.GetSourceCodeInfo().GetLocation() {
 		p := loc.GetPath()
-		span := loc.GetSpan()
-		if len(p) == 0 || len(span) == 0 {
+		if len(p) == 0 {
 			continue
 		}
 		key := commentPathKey(p)
-		if lines[key] == 0 {
-			lines[key] = int(span[0]) + 1
+		entry := locations[key]
+		if span := loc.GetSpan(); len(span) > 0 && entry.line == 0 {
+			entry.line = int(span[0]) + 1
 		}
+		if c := loc.GetLeadingComments(); c != "" && entry.rawComments == "" {
+			entry.rawComments = c
+		}
+		locations[key] = entry
 	}
-	return lines
+	return locations
 }
 
-func lookupSourceLine(lines map[string]int, path []int32) int {
-	if len(lines) == 0 {
-		return 0
+func lookupLocation(locs map[string]protoSourceLocation, path []int32) protoSourceLocation {
+	if len(locs) == 0 {
+		return protoSourceLocation{}
 	}
-	return lines[commentPathKey(path)]
+	return locs[commentPathKey(path)]
 }
 
 func qualifiedProtoName(scope, name string) string {
@@ -957,88 +1157,92 @@ func qualifiedProtoName(scope, name string) string {
 	return scope + "." + name
 }
 
-func indexFileSourceLocations(model *api.APIBuilder, f *descriptorpb.FileDescriptorProto) {
+func indexFileSourceLocations(model *api.APIBuilder, f *descriptorpb.FileDescriptorProto, locs map[string]protoSourceLocation) {
 	fileName := f.GetName()
 	if fileName == "" {
 		return
 	}
-	lines := extractSourceLines(f)
 	pkg := f.GetPackage()
 	for i, m := range f.MessageType {
-		indexMessageSourceLocations(model, fileName, pkg, m, []int32{fileDescriptorMessageType, int32(i)}, lines)
+		indexMessageSourceLocations(model, fileName, pkg, m, []int32{fileDescriptorMessageType, int32(i)}, locs)
 	}
 	for i, e := range f.EnumType {
-		indexEnumSourceLocations(model, fileName, pkg, e, []int32{fileDescriptorEnumType, int32(i)}, lines)
+		indexEnumSourceLocations(model, fileName, pkg, e, []int32{fileDescriptorEnumType, int32(i)}, locs)
 	}
 	for i, ext := range f.Extension {
-		line := lookupSourceLine(lines, []int32{fileDescriptorExtension, int32(i)})
+		extLoc := lookupLocation(locs, []int32{fileDescriptorExtension, int32(i)})
 		model.AddSourceLocation(qualifiedProtoName(pkg, ext.GetName()), api.SourceLocation{
 			File: fileName,
-			Line: line,
+			Line: extLoc.line,
 		})
 	}
 	for si, s := range f.Service {
 		sPath := []int32{fileDescriptorService, int32(si)}
 		sFullName := qualifiedProtoName(pkg, s.GetName())
+		sLoc := lookupLocation(locs, sPath)
 		model.AddSourceLocation(sFullName, api.SourceLocation{
 			File: fileName,
-			Line: lookupSourceLine(lines, sPath),
+			Line: sLoc.line,
 		})
 		for mi, m := range s.Method {
 			mPath := append(slices.Clip(sPath), serviceDescriptorProtoMethod, int32(mi))
+			mLoc := lookupLocation(locs, mPath)
 			model.AddSourceLocation(sFullName+"."+m.GetName(), api.SourceLocation{
 				File: fileName,
-				Line: lookupSourceLine(lines, mPath),
+				Line: mLoc.line,
 			})
 		}
 	}
 }
 
-func indexMessageSourceLocations(model *api.APIBuilder, fileName, scope string, m *descriptorpb.DescriptorProto, pathPrefix []int32, lines map[string]int) {
+func indexMessageSourceLocations(model *api.APIBuilder, fileName, scope string, m *descriptorpb.DescriptorProto, pathPrefix []int32, locs map[string]protoSourceLocation) {
 	mFullName := qualifiedProtoName(scope, m.GetName())
+	mLoc := lookupLocation(locs, pathPrefix)
 	model.AddSourceLocation(mFullName, api.SourceLocation{
 		File: fileName,
-		Line: lookupSourceLine(lines, pathPrefix),
+		Line: mLoc.line,
 	})
 	for i, mf := range m.Field {
-		line := lookupSourceLine(lines, append(slices.Clip(pathPrefix), messageDescriptorField, int32(i)))
+		fLoc := lookupLocation(locs, append(slices.Clip(pathPrefix), messageDescriptorField, int32(i)))
 		model.AddSourceLocation(mFullName+"."+mf.GetName(), api.SourceLocation{
 			File: fileName,
-			Line: line,
+			Line: fLoc.line,
 		})
 	}
 	for i, o := range m.OneofDecl {
-		line := lookupSourceLine(lines, append(slices.Clip(pathPrefix), messageDescriptorOneOf, int32(i)))
+		oLoc := lookupLocation(locs, append(slices.Clip(pathPrefix), messageDescriptorOneOf, int32(i)))
 		model.AddSourceLocation(mFullName+"."+o.GetName(), api.SourceLocation{
 			File: fileName,
-			Line: line,
+			Line: oLoc.line,
 		})
 	}
 	for i, e := range m.EnumType {
-		indexEnumSourceLocations(model, fileName, mFullName, e, append(slices.Clip(pathPrefix), messageDescriptorEnum, int32(i)), lines)
+		indexEnumSourceLocations(model, fileName, mFullName, e, append(slices.Clip(pathPrefix), messageDescriptorEnum, int32(i)), locs)
 	}
 	for i, ext := range m.Extension {
-		line := lookupSourceLine(lines, append(slices.Clip(pathPrefix), messageDescriptorExtension, int32(i)))
+		extLoc := lookupLocation(locs, append(slices.Clip(pathPrefix), messageDescriptorExtension, int32(i)))
 		model.AddSourceLocation(mFullName+"."+ext.GetName(), api.SourceLocation{
 			File: fileName,
-			Line: line,
+			Line: extLoc.line,
 		})
 	}
 	for i, nm := range m.NestedType {
-		indexMessageSourceLocations(model, fileName, mFullName, nm, append(slices.Clip(pathPrefix), messageDescriptorNestedType, int32(i)), lines)
+		indexMessageSourceLocations(model, fileName, mFullName, nm, append(slices.Clip(pathPrefix), messageDescriptorNestedType, int32(i)), locs)
 	}
 }
 
-func indexEnumSourceLocations(model *api.APIBuilder, fileName, scope string, e *descriptorpb.EnumDescriptorProto, pathPrefix []int32, lines map[string]int) {
+func indexEnumSourceLocations(model *api.APIBuilder, fileName, scope string, e *descriptorpb.EnumDescriptorProto, pathPrefix []int32, locs map[string]protoSourceLocation) {
 	eFullName := qualifiedProtoName(scope, e.GetName())
+	eLoc := lookupLocation(locs, pathPrefix)
 	model.AddSourceLocation(eFullName, api.SourceLocation{
 		File: fileName,
-		Line: lookupSourceLine(lines, pathPrefix),
+		Line: eLoc.line,
 	})
 	for i, ev := range e.Value {
+		evLoc := lookupLocation(locs, append(slices.Clip(pathPrefix), enumDescriptorValue, int32(i)))
 		loc := api.SourceLocation{
 			File: fileName,
-			Line: lookupSourceLine(lines, append(slices.Clip(pathPrefix), enumDescriptorValue, int32(i))),
+			Line: evLoc.line,
 		}
 		// Index both the canonical protobuf enum value full name (scoped to the
 		// enclosing package or message) and the enum-qualified name.
