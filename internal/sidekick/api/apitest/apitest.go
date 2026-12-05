@@ -233,8 +233,9 @@ func IgnoreProtoMetadata() cmp.Option {
 		case methodType:
 			switch field {
 			case ".rawDocumentation", ".operationService",
-				".rawMethodSignatures", ".rawHTTP", ".rawRoutingParameters",
-				".mixinFromHTTPRules", ".configuredAutoPopulatedFieldNames", ".idempotencyLevel":
+				".rawMethodSignatures", ".rawHTTP", ".protoRawHTTP", ".rawRoutingParameters",
+				".mixinFromHTTPRules", ".mixinInServiceConfigAPIs",
+				".configuredAutoPopulatedFieldNames", ".idempotencyLevel":
 				return true
 			}
 		case messageType, oneOfType, enumType, enumValueType:

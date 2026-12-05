@@ -266,6 +266,12 @@ func (b *MethodBuilder) WithRawHTTP(rule *RawHTTPRule) *MethodBuilder {
 	return b
 }
 
+// WithProtoRawHTTP sets the proto-declared google.api.http rule before YAML overrides.
+func (b *MethodBuilder) WithProtoRawHTTP(rule *RawHTTPRule) *MethodBuilder {
+	b.m.protoRawHTTP = rule.Clone()
+	return b
+}
+
 // WithRawRoutingParameters sets the unmodified google.api.routing parameters.
 func (b *MethodBuilder) WithRawRoutingParameters(params ...*RawRoutingParameter) *MethodBuilder {
 	b.m.rawRoutingParameters = cloneRawRoutingParameters(params)
@@ -275,6 +281,12 @@ func (b *MethodBuilder) WithRawRoutingParameters(params ...*RawRoutingParameter)
 // WithMixinFromHTTPRules sets whether this mixin method matched serviceConfig.Http.Rules.
 func (b *MethodBuilder) WithMixinFromHTTPRules(fromRules bool) *MethodBuilder {
 	b.m.mixinFromHTTPRules = fromRules
+	return b
+}
+
+// WithMixinInServiceConfigAPIs sets whether this mixin method's source service was declared in serviceConfig.Apis.
+func (b *MethodBuilder) WithMixinInServiceConfigAPIs(inAPIs bool) *MethodBuilder {
+	b.m.mixinInServiceConfigAPIs = inAPIs
 	return b
 }
 
@@ -295,6 +307,7 @@ func (b *MethodBuilder) Build() *Method {
 	m := b.m
 	m.rawMethodSignatures = slices.Clone(b.m.rawMethodSignatures)
 	m.rawHTTP = b.m.rawHTTP.Clone()
+	m.protoRawHTTP = b.m.protoRawHTTP.Clone()
 	m.rawRoutingParameters = cloneRawRoutingParameters(b.m.rawRoutingParameters)
 	m.configuredAutoPopulatedFieldNames = slices.Clone(b.m.configuredAutoPopulatedFieldNames)
 	return &m
