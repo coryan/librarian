@@ -120,6 +120,12 @@ type API struct {
 	// their defining specification file and 1-based line number across all
 	// parsed files.
 	sourceLocations map[string]SourceLocation
+
+	// fileDependencies maps each proto filename to its direct import list.
+	fileDependencies map[string][]string
+
+	// serviceProtoFiles lists the primary proto filenames targeted for generation.
+	serviceProtoFiles []string
 }
 
 // ModelOverride holds configuration overrides for an API model.
@@ -234,6 +240,23 @@ func (a *API) SourceLocation(id string) SourceLocation {
 		return SourceLocation{}
 	}
 	return a.sourceLocations[strings.TrimLeft(id, ".")]
+}
+
+// FileDependencies returns a copy of the direct proto import list for protoFile.
+func (a *API) FileDependencies(protoFile string) []string {
+	if a == nil || a.fileDependencies == nil {
+		return nil
+	}
+	return slices.Clone(a.fileDependencies[protoFile])
+}
+
+// ServiceProtoFiles returns a copy of the primary proto filenames targeted for
+// generation.
+func (a *API) ServiceProtoFiles() []string {
+	if a == nil {
+		return nil
+	}
+	return slices.Clone(a.serviceProtoFiles)
 }
 
 // HasMessages returns true if the API contains messages (most do).

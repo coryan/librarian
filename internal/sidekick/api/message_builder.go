@@ -160,6 +160,12 @@ func (b *MessageBuilder) WithAnnotations(codec any) *MessageBuilder {
 	return b
 }
 
+// WithRawDocumentation sets the unmodified leading comments for the message.
+func (b *MessageBuilder) WithRawDocumentation(doc string) *MessageBuilder {
+	b.message.rawDocumentation = doc
+	return b
+}
+
 // Build returns the constructed [Message].
 func (b *MessageBuilder) Build() *Message {
 	return &b.message

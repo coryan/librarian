@@ -34,8 +34,9 @@ type Message struct {
 	pagination         *PaginationInfo
 	resource           *Resource
 	// model is the API model this message belongs to.
-	model *API
-	codec any
+	model            *API
+	rawDocumentation string
+	codec            any
 }
 
 // Documentation returns the documentation for the message.
@@ -139,6 +140,11 @@ func (m *Message) SourceLocation() SourceLocation {
 		return SourceLocation{}
 	}
 	return m.model.SourceLocation(m.id)
+}
+
+// RawDocumentation returns the unmodified leading comments from protobuf SourceCodeInfo.
+func (m *Message) RawDocumentation() string {
+	return m.rawDocumentation
 }
 
 // Codec returns the language-specific annotations.

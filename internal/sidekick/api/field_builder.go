@@ -42,6 +42,10 @@ type FieldBuilder struct {
 	resourceReference   *ResourceReference
 	resourceNamePattern *ResourceNamePattern
 	model               *API
+	number              int32
+	hasPresence         bool
+	formatUUID4         bool
+	rawDocumentation    string
 }
 
 // NewFieldBuilder creates a new [FieldBuilder].
@@ -77,6 +81,10 @@ func NewFieldBuilderFrom(f *Field) *FieldBuilder {
 		resourceReference:   f.resourceReference,
 		resourceNamePattern: f.resourceNamePattern,
 		model:               f.model,
+		number:              f.number,
+		hasPresence:         f.hasPresence,
+		formatUUID4:         f.formatUUID4,
+		rawDocumentation:    f.rawDocumentation,
 	}
 }
 
@@ -218,6 +226,30 @@ func (b *FieldBuilder) WithResourceNamePattern(resourceNamePattern *ResourceName
 	return b
 }
 
+// WithNumber sets the protobuf field tag number.
+func (b *FieldBuilder) WithNumber(number int32) *FieldBuilder {
+	b.number = number
+	return b
+}
+
+// WithHasPresence sets whether the field tracks explicit presence.
+func (b *FieldBuilder) WithHasPresence(hasPresence bool) *FieldBuilder {
+	b.hasPresence = hasPresence
+	return b
+}
+
+// WithFormatUUID4 sets whether (google.api.field_info).format is UUID4.
+func (b *FieldBuilder) WithFormatUUID4(formatUUID4 bool) *FieldBuilder {
+	b.formatUUID4 = formatUUID4
+	return b
+}
+
+// WithRawDocumentation sets the unmodified leading comments for the field.
+func (b *FieldBuilder) WithRawDocumentation(doc string) *FieldBuilder {
+	b.rawDocumentation = doc
+	return b
+}
+
 // Build returns the constructed [Field].
 func (b *FieldBuilder) Build() *Field {
 	return &Field{
@@ -245,5 +277,9 @@ func (b *FieldBuilder) Build() *Field {
 		resourceReference:   b.resourceReference,
 		resourceNamePattern: b.resourceNamePattern,
 		model:               b.model,
+		number:              b.number,
+		hasPresence:         b.hasPresence,
+		formatUUID4:         b.formatUUID4,
+		rawDocumentation:    b.rawDocumentation,
 	}
 }

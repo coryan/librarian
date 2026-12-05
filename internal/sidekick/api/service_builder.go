@@ -120,3 +120,21 @@ func (b *ServiceBuilder) WithQuickstartMethod(method *Method) *ServiceBuilder {
 	b.s.quickstartMethod = method
 	return b
 }
+
+// WithOAuthScopes sets the OAuth2 scopes for the service.
+func (b *ServiceBuilder) WithOAuthScopes(scopes ...string) *ServiceBuilder {
+	b.s.oauthScopes = slices.Clone(scopes)
+	return b
+}
+
+// WithAPIVersion sets the google.api.api_version option for the service.
+func (b *ServiceBuilder) WithAPIVersion(version string) *ServiceBuilder {
+	b.s.apiVersion = version
+	return b
+}
+
+// WithRawDocumentation sets the unmodified leading comments for the service.
+func (b *ServiceBuilder) WithRawDocumentation(doc string) *ServiceBuilder {
+	b.s.rawDocumentation = doc
+	return b
+}

@@ -140,6 +140,21 @@ func (a *API) WithGoPackage(name string) *API {
 	return a
 }
 
+// WithFileDependencies sets the direct proto imports for protoFile on an API instance.
+func (a *API) WithFileDependencies(protoFile string, deps ...string) *API {
+	if a.fileDependencies == nil {
+		a.fileDependencies = make(map[string][]string)
+	}
+	a.fileDependencies[protoFile] = slices.Clone(deps)
+	return a
+}
+
+// WithServiceProtoFiles sets the primary proto filenames targeted for generation.
+func (a *API) WithServiceProtoFiles(files ...string) *API {
+	a.serviceProtoFiles = slices.Clone(files)
+	return a
+}
+
 // WithResourceDefinitions sets the resource definitions on an API instance.
 func (a *API) WithResourceDefinitions(resources ...*Resource) *API {
 	a.resourceDefinitions = resources
@@ -397,6 +412,12 @@ func (m *Message) WithDocumentation(doc string) *Message {
 	return m
 }
 
+// WithRawDocumentation sets the unmodified leading comments for the message.
+func (m *Message) WithRawDocumentation(doc string) *Message {
+	m.rawDocumentation = doc
+	return m
+}
+
 // WithParent sets the parent message directly without rewriting IDs.
 func (m *Message) WithParent(parent *Message) *Message {
 	m.parent = parent
@@ -523,6 +544,24 @@ func (s *Service) WithQuickstartMethod(method *Method) *Service {
 // WithModel sets the API model for the service.
 func (s *Service) WithModel(model *API) *Service {
 	s.model = model
+	return s
+}
+
+// WithOAuthScopes sets the OAuth2 scopes for the service.
+func (s *Service) WithOAuthScopes(scopes ...string) *Service {
+	s.oauthScopes = slices.Clone(scopes)
+	return s
+}
+
+// WithAPIVersion sets the google.api.api_version option for the service.
+func (s *Service) WithAPIVersion(version string) *Service {
+	s.apiVersion = version
+	return s
+}
+
+// WithRawDocumentation sets the unmodified leading comments for the service.
+func (s *Service) WithRawDocumentation(doc string) *Service {
+	s.rawDocumentation = doc
 	return s
 }
 
@@ -862,6 +901,54 @@ func (m *Method) ReturnEmpty() *Method {
 	return m
 }
 
+// WithRawDocumentation sets the unmodified leading comments for the method.
+func (m *Method) WithRawDocumentation(doc string) *Method {
+	m.rawDocumentation = doc
+	return m
+}
+
+// WithOperationService sets the google.cloud.operation_service option value.
+func (m *Method) WithOperationService(service string) *Method {
+	m.operationService = service
+	return m
+}
+
+// WithRawMethodSignatures sets the exact google.api.method_signature strings.
+func (m *Method) WithRawMethodSignatures(signatures ...string) *Method {
+	m.rawMethodSignatures = slices.Clone(signatures)
+	return m
+}
+
+// WithRawHTTP sets the unmodified google.api.http rule for the method.
+func (m *Method) WithRawHTTP(rule *RawHTTPRule) *Method {
+	m.rawHTTP = rule.Clone()
+	return m
+}
+
+// WithRawRoutingParameters sets the unmodified google.api.routing parameters.
+func (m *Method) WithRawRoutingParameters(params ...*RawRoutingParameter) *Method {
+	m.rawRoutingParameters = cloneRawRoutingParameters(params)
+	return m
+}
+
+// WithMixinFromHTTPRules sets whether this mixin method matched serviceConfig.Http.Rules.
+func (m *Method) WithMixinFromHTTPRules(fromRules bool) *Method {
+	m.mixinFromHTTPRules = fromRules
+	return m
+}
+
+// WithConfiguredAutoPopulatedFieldNames sets the configured auto_populated_fields names.
+func (m *Method) WithConfiguredAutoPopulatedFieldNames(names ...string) *Method {
+	m.configuredAutoPopulatedFieldNames = slices.Clone(names)
+	return m
+}
+
+// WithIdempotencyLevel sets the protobuf MethodOptions.IdempotencyLevel value.
+func (m *Method) WithIdempotencyLevel(level int32) *Method {
+	m.idempotencyLevel = level
+	return m
+}
+
 // NewTestOneOf creates a OneOf with defaults for testing.
 func NewTestOneOf(name string) *OneOf {
 	return NewOneOfBuilder().
@@ -891,6 +978,12 @@ func (o *OneOf) WithDocumentation(doc string) *OneOf {
 // WithID overrides the oneof's ID.
 func (o *OneOf) WithID(id string) *OneOf {
 	o.id = id
+	return o
+}
+
+// WithRawDocumentation sets the unmodified leading comments for the oneof.
+func (o *OneOf) WithRawDocumentation(doc string) *OneOf {
+	o.rawDocumentation = doc
 	return o
 }
 
@@ -1067,6 +1160,30 @@ func (f *Field) WithGroup(group *OneOf) *Field {
 	return f
 }
 
+// WithNumber sets the protobuf field tag number.
+func (f *Field) WithNumber(number int32) *Field {
+	f.number = number
+	return f
+}
+
+// WithHasPresence sets whether the field tracks explicit presence.
+func (f *Field) WithHasPresence(hasPresence bool) *Field {
+	f.hasPresence = hasPresence
+	return f
+}
+
+// WithFormatUUID4 sets whether (google.api.field_info).format is UUID4.
+func (f *Field) WithFormatUUID4(formatUUID4 bool) *Field {
+	f.formatUUID4 = formatUUID4
+	return f
+}
+
+// WithRawDocumentation sets the unmodified leading comments for the field.
+func (f *Field) WithRawDocumentation(doc string) *Field {
+	f.rawDocumentation = doc
+	return f
+}
+
 // NewTestResource creates a resource with defaults.
 func NewTestResource(typez string) *Resource {
 	return NewResourceBuilder().WithType(typez).Build()
@@ -1173,6 +1290,12 @@ func (e *Enum) WithUniqueNumberValues(values ...*EnumValue) *Enum {
 	return e
 }
 
+// WithRawDocumentation sets the unmodified leading comments for the enum.
+func (e *Enum) WithRawDocumentation(doc string) *Enum {
+	e.rawDocumentation = doc
+	return e
+}
+
 // NewTestEnumValue creates an EnumValue with defaults for testing.
 func NewTestEnumValue(name string, number int32) *EnumValue {
 	return NewEnumValueBuilder().
@@ -1197,6 +1320,12 @@ func (ev *EnumValue) WithDocumentation(doc string) *EnumValue {
 // WithDeprecated sets whether the enum value is deprecated.
 func (ev *EnumValue) WithDeprecated(deprecated bool) *EnumValue {
 	ev.deprecated = deprecated
+	return ev
+}
+
+// WithRawDocumentation sets the unmodified leading comments for the enum value.
+func (ev *EnumValue) WithRawDocumentation(doc string) *EnumValue {
+	ev.rawDocumentation = doc
 	return ev
 }
 

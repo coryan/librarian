@@ -16,12 +16,13 @@ package api
 
 // EnumValueBuilder constructs an [EnumValue].
 type EnumValueBuilder struct {
-	documentation string
-	name          string
-	id            string
-	deprecated    bool
-	number        int32
-	parent        *Enum
+	documentation    string
+	name             string
+	id               string
+	deprecated       bool
+	number           int32
+	parent           *Enum
+	rawDocumentation string
 }
 
 // NewEnumValueBuilder creates a new [EnumValueBuilder].
@@ -65,14 +66,21 @@ func (b *EnumValueBuilder) WithParent(parent *Enum) *EnumValueBuilder {
 	return b
 }
 
+// WithRawDocumentation sets the unmodified leading comments for the enum value.
+func (b *EnumValueBuilder) WithRawDocumentation(doc string) *EnumValueBuilder {
+	b.rawDocumentation = doc
+	return b
+}
+
 // Build returns the constructed [EnumValue].
 func (b *EnumValueBuilder) Build() *EnumValue {
 	return &EnumValue{
-		documentation: b.documentation,
-		name:          b.name,
-		id:            b.id,
-		deprecated:    b.deprecated,
-		number:        b.number,
-		parent:        b.parent,
+		documentation:    b.documentation,
+		name:             b.name,
+		id:               b.id,
+		deprecated:       b.deprecated,
+		number:           b.number,
+		parent:           b.parent,
+		rawDocumentation: b.rawDocumentation,
 	}
 }

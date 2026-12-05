@@ -40,6 +40,8 @@ type Enum struct {
 	packagez string
 	// model is the API model this enum belongs to.
 	model *API
+	// rawDocumentation is the unmodified leading comments from protobuf SourceCodeInfo.
+	rawDocumentation string
 	// Language specific annotations.
 	codec any
 }
@@ -80,6 +82,9 @@ func (e *Enum) SourceLocation() SourceLocation {
 	return e.model.SourceLocation(e.id)
 }
 
+// RawDocumentation returns the unmodified leading comments from protobuf SourceCodeInfo.
+func (e *Enum) RawDocumentation() string { return e.rawDocumentation }
+
 // Codec returns the language-specific annotations.
 func (e *Enum) Codec() any { return e.codec }
 
@@ -109,6 +114,8 @@ type EnumValue struct {
 	parent *Enum
 	// model is the API model this enum value belongs to.
 	model *API
+	// rawDocumentation is the unmodified leading comments from protobuf SourceCodeInfo.
+	rawDocumentation string
 	// Language specific annotations.
 	codec any
 }
@@ -147,6 +154,9 @@ func (v *EnumValue) SourceLocation() SourceLocation {
 	}
 	return SourceLocation{}
 }
+
+// RawDocumentation returns the unmodified leading comments from protobuf SourceCodeInfo.
+func (v *EnumValue) RawDocumentation() string { return v.rawDocumentation }
 
 // Codec returns the language-specific annotations.
 func (v *EnumValue) Codec() any { return v.codec }

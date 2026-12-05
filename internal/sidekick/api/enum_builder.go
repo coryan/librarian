@@ -25,6 +25,7 @@ type EnumBuilder struct {
 	valuesForExamples  []*SampleValue
 	parent             *Message
 	packagez           string
+	rawDocumentation   string
 }
 
 // NewEnumBuilder creates a new [EnumBuilder].
@@ -86,6 +87,12 @@ func (b *EnumBuilder) WithPackage(packagez string) *EnumBuilder {
 	return b
 }
 
+// WithRawDocumentation sets the unmodified leading comments for the enum.
+func (b *EnumBuilder) WithRawDocumentation(doc string) *EnumBuilder {
+	b.rawDocumentation = doc
+	return b
+}
+
 // Build returns the constructed [Enum].
 func (b *EnumBuilder) Build() *Enum {
 	e := &Enum{
@@ -98,6 +105,7 @@ func (b *EnumBuilder) Build() *Enum {
 		valuesForExamples:  b.valuesForExamples,
 		parent:             b.parent,
 		packagez:           b.packagez,
+		rawDocumentation:   b.rawDocumentation,
 	}
 	for _, v := range e.values {
 		if v.Parent() == nil {

@@ -97,6 +97,14 @@ type Field struct {
 	resourceNamePattern *ResourceNamePattern
 	// model is the API model this field belongs to.
 	model *API
+	// number is the protobuf field tag number.
+	number int32
+	// hasPresence matches protobuf C++ FieldDescriptor::has_presence().
+	hasPresence bool
+	// formatUUID4 is true when (google.api.field_info).format == UUID4.
+	formatUUID4 bool
+	// rawDocumentation is the unmodified leading comments from protobuf SourceCodeInfo.
+	rawDocumentation string
 	// Codec is a placeholder to put language specific annotations.
 	codec any
 }
@@ -178,6 +186,19 @@ func (f *Field) SourceLocation() SourceLocation {
 	}
 	return f.model.SourceLocation(f.id)
 }
+
+// Number returns the protobuf field tag number.
+func (f *Field) Number() int32 { return f.number }
+
+// HasPresence returns true if this field tracks explicit presence, matching
+// protobuf C++ FieldDescriptor::has_presence().
+func (f *Field) HasPresence() bool { return f.hasPresence }
+
+// FormatUUID4 returns true when (google.api.field_info).format is UUID4.
+func (f *Field) FormatUUID4() bool { return f.formatUUID4 }
+
+// RawDocumentation returns the unmodified leading comments from protobuf SourceCodeInfo.
+func (f *Field) RawDocumentation() string { return f.rawDocumentation }
 
 // Codec returns the language-specific annotations for the field.
 func (f *Field) Codec() any { return f.codec }

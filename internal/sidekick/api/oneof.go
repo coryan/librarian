@@ -25,8 +25,9 @@ type OneOf struct {
 	fields        []*Field
 	exampleField  *Field
 	// model is the API model this one-of belongs to.
-	model *API
-	codec any
+	model            *API
+	rawDocumentation string
+	codec            any
 }
 
 // Name returns the name of the attribute.
@@ -63,6 +64,11 @@ func (o *OneOf) SourceLocation() SourceLocation {
 		return SourceLocation{}
 	}
 	return o.model.SourceLocation(o.id)
+}
+
+// RawDocumentation returns the unmodified leading comments from protobuf SourceCodeInfo.
+func (o *OneOf) RawDocumentation() string {
+	return o.rawDocumentation
 }
 
 // Codec returns a placeholder to put language specific annotations.

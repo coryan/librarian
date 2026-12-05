@@ -62,6 +62,8 @@ func allowUnexported() cmp.Option {
 		PathSegment{},
 		PathTemplate{},
 		PathVariable{},
+		RawHTTPRule{},
+		RawRoutingParameter{},
 		Resource{},
 		ResourceNamePattern{},
 		ResourceNameSegment{},
