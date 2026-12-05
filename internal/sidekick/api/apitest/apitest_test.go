@@ -70,11 +70,44 @@ func TestIgnoreProtoMetadata(t *testing.T) {
 				WithHasPresence(true).
 				WithFormatUUID4(true).
 				WithRawDocumentation(" Name.\n"),
+		).
+		WithOneOfs(
+			api.NewTestOneOf("payload").
+				WithRawDocumentation(" Payload oneof.\n").
+				WithFields(
+					api.NewTestField("text").
+						WithType(api.TypezString).
+						WithNumber(2).
+						WithHasPresence(true).
+						WithRawDocumentation(" Text payload.\n"),
+				),
 		)
 	wantMsg := api.NewTestMessage("Book").
-		WithFields(api.NewTestField("name").WithType(api.TypezString))
+		WithFields(api.NewTestField("name").WithType(api.TypezString)).
+		WithOneOfs(
+			api.NewTestOneOf("payload").
+				WithFields(api.NewTestField("text").WithType(api.TypezString)),
+		)
 
 	apitest.CheckMessage(t, gotMsg, wantMsg, apitest.IgnoreProtoMetadata())
+
+	gotMap := api.NewTestMapWithFields(
+		".test.Book.LabelsEntry",
+		api.NewTestField("key").
+			WithType(api.TypezString).
+			WithNumber(1).
+			WithRawDocumentation(" Key.\n"),
+		api.NewTestField("value").
+			WithType(api.TypezString).
+			WithNumber(2).
+			WithRawDocumentation(" Value.\n"),
+	)
+	wantMap := api.NewTestMapWithFields(
+		".test.Book.LabelsEntry",
+		api.NewTestField("key").WithType(api.TypezString),
+		api.NewTestField("value").WithType(api.TypezString),
+	)
+	apitest.CheckMap(t, gotMap, wantMap, apitest.IgnoreProtoMetadata())
 
 	gotEnum := api.NewTestEnum("State").
 		WithRawDocumentation(" State.\n").
