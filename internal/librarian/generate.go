@@ -156,7 +156,13 @@ func runGenerate(ctx context.Context, cfg *config.Config, all bool, libraryName 
 	if err := cleanLibraries(cfg.Language, libraries); err != nil {
 		return err
 	}
-	return generateLibraries(ctx, cfg, libraries, srcs)
+	if err := generateLibraries(ctx, cfg, libraries, srcs); err != nil {
+		return err
+	}
+	if all && cfg.Language == config.LanguageCpp && cfg.Default != nil && cfg.Default.Cpp != nil && cfg.Default.Cpp.UpdateInstallDirectories {
+		return cpp.PostGenerate(ctx, ".", cfg)
+	}
+	return nil
 }
 
 func loadGenerateSources(ctx context.Context, cfg *config.Config, libraries []*config.Library) (*sources.Sources, error) {
