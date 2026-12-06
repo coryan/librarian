@@ -129,13 +129,11 @@ func TestIgnoreProtoMetadata(t *testing.T) {
 		WithRawRoutingParameters(&api.RawRoutingParameter{Field: "name"}).
 		WithMixinFromHTTPRules(true).
 		WithMixinInServiceConfigAPIs(true).
-		WithConfiguredAutoPopulatedFieldNames("request_id").
-		WithIdempotencyLevel(1)
+		WithConfiguredAutoPopulatedFieldNames("request_id")
 	wantMethod := api.NewTestMethod("GetBook")
 
 	gotSvc := api.NewTestService("BookService").
 		WithRawDocumentation(" Service.\n").
-		WithOAuthScopes("scope").
 		WithAPIVersion("v1").
 		WithMethods(gotMethod)
 	wantSvc := api.NewTestService("BookService").
@@ -145,9 +143,7 @@ func TestIgnoreProtoMetadata(t *testing.T) {
 	apitest.CheckMethod(t, gotSvc, "GetBook", wantMethod, apitest.IgnoreProtoMetadata())
 
 	gotAPI := api.NewTestAPI([]*api.Message{gotMsg}, []*api.Enum{gotEnum}, []*api.Service{gotSvc}).
-		WithSourceLocation("test.Book", "books.proto", 10).
-		WithFileDependencies("books.proto", "google/protobuf/empty.proto").
-		WithServiceProtoFiles("books.proto")
+		WithSourceLocation("test.Book", "books.proto", 10)
 	wantAPI := api.NewTestAPI([]*api.Message{wantMsg}, []*api.Enum{wantEnum}, []*api.Service{wantSvc})
 	if diff := cmp.Diff(wantAPI, gotAPI, apitest.AllowUnexported(), apitest.IgnoreProtoMetadata(), apitest.IgnoreModels()); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)

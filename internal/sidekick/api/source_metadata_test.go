@@ -30,8 +30,6 @@ func TestAPISourceMetadata(t *testing.T) {
 			File: "google/rpc/status.proto",
 			Line: 35,
 		}).
-		AddFileDependencies("google/cloud/foo/v1/service.proto", "google/protobuf/empty.proto", "google/rpc/status.proto").
-		WithServiceProtoFiles("google/cloud/foo/v1/service.proto").
 		BuildWithoutValidations()
 
 	for _, test := range []struct {
@@ -72,32 +70,6 @@ func TestAPISourceMetadata(t *testing.T) {
 	if got := nilAPI.SourceLocation("google.rpc.Status"); got != (SourceLocation{}) {
 		t.Errorf("(*API)(nil).SourceLocation() = %+v, want zero value", got)
 	}
-	if deps := nilAPI.FileDependencies("foo.proto"); deps != nil {
-		t.Errorf("(*API)(nil).FileDependencies() = %v, want nil", deps)
-	}
-	if files := nilAPI.ServiceProtoFiles(); files != nil {
-		t.Errorf("(*API)(nil).ServiceProtoFiles() = %v, want nil", files)
-	}
-
-	gotDeps := model.FileDependencies("google/cloud/foo/v1/service.proto")
-	wantDeps := []string{"google/protobuf/empty.proto", "google/rpc/status.proto"}
-	if diff := cmp.Diff(wantDeps, gotDeps); diff != "" {
-		t.Errorf("mismatch (-want +got):\n%s", diff)
-	}
-	gotDeps[0] = "mutated.proto"
-	if diff := cmp.Diff(wantDeps, model.FileDependencies("google/cloud/foo/v1/service.proto")); diff != "" {
-		t.Errorf("mismatch (-want +got):\n%s", diff)
-	}
-
-	gotFiles := model.ServiceProtoFiles()
-	wantFiles := []string{"google/cloud/foo/v1/service.proto"}
-	if diff := cmp.Diff(wantFiles, gotFiles); diff != "" {
-		t.Errorf("mismatch (-want +got):\n%s", diff)
-	}
-	gotFiles[0] = "mutated.proto"
-	if diff := cmp.Diff(wantFiles, model.ServiceProtoFiles()); diff != "" {
-		t.Errorf("mismatch (-want +got):\n%s", diff)
-	}
 
 	// Verify NewAPIBuilderFrom and Filter preserve and clone source metadata.
 	copied := NewAPIBuilderFrom(model).BuildWithoutValidations()
@@ -106,27 +78,15 @@ func TestAPISourceMetadata(t *testing.T) {
 		if diff := cmp.Diff(SourceLocation{File: "google/protobuf/field_mask.proto", Line: 240}, clone.SourceLocation("google.protobuf.FieldMask")); diff != "" {
 			t.Errorf("cloned API SourceLocation mismatch (-want +got):\n%s", diff)
 		}
-		if diff := cmp.Diff(wantDeps, clone.FileDependencies("google/cloud/foo/v1/service.proto")); diff != "" {
-			t.Errorf("mismatch (-want +got):\n%s", diff)
-		}
-		if diff := cmp.Diff(wantFiles, clone.ServiceProtoFiles()); diff != "" {
-			t.Errorf("mismatch (-want +got):\n%s", diff)
-		}
 	}
 
 	replaced := NewAPIBuilder().
 		WithSourceLocations(map[string]SourceLocation{
 			".pkg.Msg": {File: "pkg/msg.proto", Line: 10},
 		}).
-		WithFileDependencies(map[string][]string{
-			"pkg/msg.proto": {"dep.proto"},
-		}).
 		BuildWithoutValidations()
 	if diff := cmp.Diff(SourceLocation{File: "pkg/msg.proto", Line: 10}, replaced.SourceLocation("pkg.Msg")); diff != "" {
 		t.Errorf("WithSourceLocations lookup mismatch (-want +got):\n%s", diff)
-	}
-	if diff := cmp.Diff([]string{"dep.proto"}, replaced.FileDependencies("pkg/msg.proto")); diff != "" {
-		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -164,14 +124,12 @@ func TestMethodAndServiceSourceMetadata(t *testing.T) {
 		WithMixinFromHTTPRules(true).
 		WithMixinInServiceConfigAPIs(true).
 		WithConfiguredAutoPopulatedFieldNames("request_id", "trace_id").
-		WithIdempotencyLevel(2).
 		Build()
 
 	svc := NewServiceBuilder().
 		WithName("BookService").
 		WithID(".test.BookService").
 		WithRawDocumentation(" Manages books.\n").
-		WithOAuthScopes("https://www.googleapis.com/auth/cloud-platform").
 		WithAPIVersion("v1_20260101").
 		WithMethods(method).
 		Build()
@@ -183,9 +141,6 @@ func TestMethodAndServiceSourceMetadata(t *testing.T) {
 	rawRouting[0].Field = "mutated"
 
 	if diff := cmp.Diff(" Manages books.\n", svc.RawDocumentation()); diff != "" {
-		t.Errorf("mismatch (-want +got):\n%s", diff)
-	}
-	if diff := cmp.Diff([]string{"https://www.googleapis.com/auth/cloud-platform"}, svc.OAuthScopes()); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 	if diff := cmp.Diff("v1_20260101", svc.APIVersion()); diff != "" {
@@ -240,9 +195,6 @@ func TestMethodAndServiceSourceMetadata(t *testing.T) {
 	if diff := cmp.Diff([]string{"request_id", "trace_id"}, method.ConfiguredAutoPopulatedFieldNames()); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff(int32(2), method.IdempotencyLevel()); diff != "" {
-		t.Errorf("mismatch (-want +got):\n%s", diff)
-	}
 
 	// Verify defensive copies on getters and Service.Clone / Method.CloneForService.
 	gotHTTP := method.RawHTTP()
@@ -263,9 +215,6 @@ func TestMethodAndServiceSourceMetadata(t *testing.T) {
 	}
 
 	clonedSvc := svc.Clone()
-	if diff := cmp.Diff(svc.OAuthScopes(), clonedSvc.OAuthScopes()); diff != "" {
-		t.Errorf("mismatch (-want +got):\n%s", diff)
-	}
 	if diff := cmp.Diff(svc.APIVersion(), clonedSvc.APIVersion()); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
@@ -292,9 +241,6 @@ func TestMethodAndServiceSourceMetadata(t *testing.T) {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 	if diff := cmp.Diff("ZoneOperations", clonedMethod.OperationService()); diff != "" {
-		t.Errorf("mismatch (-want +got):\n%s", diff)
-	}
-	if diff := cmp.Diff(int32(2), clonedMethod.IdempotencyLevel()); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 
@@ -394,26 +340,16 @@ func TestFluentSourceMetadataHelpers(t *testing.T) {
 		WithRawRoutingParameters(&RawRoutingParameter{Field: "request_id"}).
 		WithMixinFromHTTPRules(true).
 		WithMixinInServiceConfigAPIs(true).
-		WithConfiguredAutoPopulatedFieldNames("request_id").
-		WithIdempotencyLevel(1)
+		WithConfiguredAutoPopulatedFieldNames("request_id")
 	svc := NewTestService("Svc").
 		WithRawDocumentation(" raw svc\n").
-		WithOAuthScopes("scope1").
 		WithAPIVersion("v1").
 		WithMethods(meth)
 	model := NewTestAPI([]*Message{msg}, []*Enum{en}, []*Service{svc}).
-		WithSourceLocation(".test.Req", "a.proto", 8).
-		WithFileDependencies("a.proto", "b.proto").
-		WithServiceProtoFiles("a.proto")
+		WithSourceLocation(".test.Req", "a.proto", 8)
 
 	if diff := cmp.Diff(SourceLocation{File: "a.proto", Line: 8}, model.SourceLocation("test.Req")); diff != "" {
 		t.Errorf("SourceLocation() mismatch (-want +got):\n%s", diff)
-	}
-	if diff := cmp.Diff([]string{"b.proto"}, model.FileDependencies("a.proto")); diff != "" {
-		t.Errorf("mismatch (-want +got):\n%s", diff)
-	}
-	if diff := cmp.Diff([]string{"a.proto"}, model.ServiceProtoFiles()); diff != "" {
-		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 	if f.Number() != 3 || !f.HasPresence() || !f.FormatUUID4() || f.RawDocumentation() != " raw field\n" {
 		t.Errorf("unexpected field fluent metadata: %+v", f)
@@ -430,7 +366,7 @@ func TestFluentSourceMetadataHelpers(t *testing.T) {
 	if msg.RawDocumentation() != " raw msg\n" || msg.SourceLocation() != (SourceLocation{File: "a.proto", Line: 8}) {
 		t.Errorf("unexpected message fluent metadata: %+v", msg)
 	}
-	if meth.RawDocumentation() != " raw method\n" || meth.OperationService() != "GlobalOperations" || !meth.MixinFromHTTPRules() || !meth.MixinInServiceConfigAPIs() || meth.IdempotencyLevel() != 1 {
+	if meth.RawDocumentation() != " raw method\n" || meth.OperationService() != "GlobalOperations" || !meth.MixinFromHTTPRules() || !meth.MixinInServiceConfigAPIs() {
 		t.Errorf("unexpected method fluent metadata: %+v", meth)
 	}
 	if diff := cmp.Diff([]string{"", "request_id"}, meth.RawMethodSignatures()); diff != "" {
@@ -448,7 +384,7 @@ func TestFluentSourceMetadataHelpers(t *testing.T) {
 	if diff := cmp.Diff([]string{"request_id"}, meth.ConfiguredAutoPopulatedFieldNames()); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
-	if svc.RawDocumentation() != " raw svc\n" || svc.APIVersion() != "v1" || len(svc.OAuthScopes()) != 1 {
+	if svc.RawDocumentation() != " raw svc\n" || svc.APIVersion() != "v1" {
 		t.Errorf("unexpected service fluent metadata: %+v", svc)
 	}
 }
