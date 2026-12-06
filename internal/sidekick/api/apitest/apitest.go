@@ -242,7 +242,7 @@ func IgnoreProtoMetadata() cmp.Option {
 			return field == ".rawDocumentation"
 		case fieldType:
 			switch field {
-			case ".rawDocumentation", ".number", ".hasPresence", ".formatUUID4":
+			case ".rawDocumentation", ".number", ".formatUUID4":
 				return true
 			}
 		}

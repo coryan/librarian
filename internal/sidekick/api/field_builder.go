@@ -43,7 +43,6 @@ type FieldBuilder struct {
 	resourceNamePattern *ResourceNamePattern
 	model               *API
 	number              int32
-	hasPresence         bool
 	formatUUID4         bool
 	rawDocumentation    string
 }
@@ -82,7 +81,6 @@ func NewFieldBuilderFrom(f *Field) *FieldBuilder {
 		resourceNamePattern: f.resourceNamePattern,
 		model:               f.model,
 		number:              f.number,
-		hasPresence:         f.hasPresence,
 		formatUUID4:         f.formatUUID4,
 		rawDocumentation:    f.rawDocumentation,
 	}
@@ -232,12 +230,6 @@ func (b *FieldBuilder) WithNumber(number int32) *FieldBuilder {
 	return b
 }
 
-// WithHasPresence sets whether the field tracks explicit presence.
-func (b *FieldBuilder) WithHasPresence(hasPresence bool) *FieldBuilder {
-	b.hasPresence = hasPresence
-	return b
-}
-
 // WithFormatUUID4 sets whether (google.api.field_info).format is UUID4.
 func (b *FieldBuilder) WithFormatUUID4(formatUUID4 bool) *FieldBuilder {
 	b.formatUUID4 = formatUUID4
@@ -278,7 +270,6 @@ func (b *FieldBuilder) Build() *Field {
 		resourceNamePattern: b.resourceNamePattern,
 		model:               b.model,
 		number:              b.number,
-		hasPresence:         b.hasPresence,
 		formatUUID4:         b.formatUUID4,
 		rawDocumentation:    b.rawDocumentation,
 	}

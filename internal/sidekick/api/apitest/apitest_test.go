@@ -67,7 +67,6 @@ func TestIgnoreProtoMetadata(t *testing.T) {
 			api.NewTestField("name").
 				WithType(api.TypezString).
 				WithNumber(1).
-				WithHasPresence(true).
 				WithFormatUUID4(true).
 				WithRawDocumentation(" Name.\n"),
 		).
@@ -78,7 +77,6 @@ func TestIgnoreProtoMetadata(t *testing.T) {
 					api.NewTestField("text").
 						WithType(api.TypezString).
 						WithNumber(2).
-						WithHasPresence(true).
 						WithRawDocumentation(" Text payload.\n"),
 				),
 		)
