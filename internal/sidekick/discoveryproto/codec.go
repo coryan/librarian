@@ -37,7 +37,8 @@ var (
 	templates       embed.FS
 	parsedTemplates = language.MustParseTemplates(templates)
 
-	errOutputPathEscape = errors.New("output path escapes output directory")
+	errOutputPathEscape    = errors.New("output path escapes output directory")
+	errDuplicateOutputPath = errors.New("duplicate output path")
 )
 
 // Options configures Discovery document to Protobuf generation.
@@ -134,17 +135,29 @@ func Generate(ctx context.Context, opts *Options) (*Result, error) {
 
 	protoPlans := graph.allProtoFilePlans()
 	plannedProtoRelPaths := make([]string, len(protoPlans))
+	seenProtoPaths := make(map[string]bool, len(protoPlans))
 	for i, plan := range protoPlans {
 		if err := validateOutputPath(opts.OutputDir, plan.RelativeProtoPath); err != nil {
 			return nil, err
 		}
+		cleanRel := filepath.Clean(filepath.FromSlash(plan.RelativeProtoPath))
+		if seenProtoPaths[cleanRel] {
+			return nil, fmt.Errorf("%w: %q", errDuplicateOutputPath, plan.RelativeProtoPath)
+		}
+		seenProtoPaths[cleanRel] = true
 		plannedProtoRelPaths[i] = plan.RelativeProtoPath
 	}
 	if opts.ExportOutputDir != "" {
+		seenExportPaths := make(map[string]bool, len(graph.ExportHeaders))
 		for _, plan := range graph.ExportHeaders {
 			if err := validateOutputPath(opts.ExportOutputDir, plan.RelativeHeaderPath); err != nil {
 				return nil, err
 			}
+			cleanRel := filepath.Clean(filepath.FromSlash(plan.RelativeHeaderPath))
+			if seenExportPaths[cleanRel] {
+				return nil, fmt.Errorf("%w: %q", errDuplicateOutputPath, plan.RelativeHeaderPath)
+			}
+			seenExportPaths[cleanRel] = true
 		}
 	}
 

@@ -26,7 +26,13 @@ import (
 	"strings"
 )
 
-const maxReservedRangeSpan = 100000
+const (
+	minProtoFieldNumber  = 1
+	maxProtoFieldNumber  = 536870911 // (1 << 29) - 1
+	reservedRangeStart   = 19000
+	reservedRangeEnd     = 19999
+	maxReservedRangeSpan = 100000
+)
 
 type existingSchemaIndex struct {
 	messages map[string]*existingMessage
@@ -36,6 +42,7 @@ type existingMessage struct {
 	FQN             string
 	Fields          map[string]*existingField
 	ReservedNumbers map[int]bool
+	ReservedMaxFrom int
 }
 
 type existingField struct {
@@ -315,12 +322,12 @@ func lexProto3(fileName, src string) ([]protoToken, error) {
 			closed := false
 			for i < n {
 				c := src[i]
-				if c == '\n' {
+				if c == '\n' || c == '\r' || c == 0 {
 					return nil, fmt.Errorf("%s:%d: unterminated string literal", fileName, startLine)
 				}
 				if c == '\\' {
 					i++
-					if i >= n {
+					if i >= n || src[i] == '\n' || src[i] == '\r' || src[i] == 0 {
 						return nil, fmt.Errorf("%s:%d: unterminated string escape", fileName, startLine)
 					}
 					switch src[i] {
@@ -604,7 +611,7 @@ func (p *proto3Parser) parseMessage(parentScope string) ([]*existingMessage, err
 				}
 				continue
 			case tok.text == "reserved" && (p.peek(1).kind == tokInt || p.peek(1).kind == tokString):
-				if err := p.parseReserved(msg.ReservedNumbers); err != nil {
+				if err := p.parseReserved(msg); err != nil {
 					return nil, err
 				}
 				continue
@@ -638,6 +645,13 @@ func (p *proto3Parser) parseMessage(parentScope string) ([]*existingMessage, err
 		}
 		msg.Fields[ef.Name] = ef
 	}
+	if msg.ReservedMaxFrom > 0 {
+		for n := range msg.ReservedNumbers {
+			if n >= msg.ReservedMaxFrom {
+				delete(msg.ReservedNumbers, n)
+			}
+		}
+	}
 	return all, nil
 }
 
@@ -661,7 +675,7 @@ func (p *proto3Parser) looksLikeExtend() bool {
 	return p.peek(i).kind == tokPunct && p.peek(i).text == "{"
 }
 
-func (p *proto3Parser) parseReserved(dst map[int]bool) error {
+func (p *proto3Parser) parseReserved(msg *existingMessage) error {
 	p.next() // consume "reserved"
 	for {
 		tok := p.peek(0)
@@ -673,15 +687,23 @@ func (p *proto3Parser) parseReserved(dst map[int]bool) error {
 			if err != nil {
 				return err
 			}
+			if start < minProtoFieldNumber || start > maxProtoFieldNumber {
+				return fmt.Errorf("%s:%d: invalid reserved field number %d", p.fileName, line, start)
+			}
 			if p.peek(0).kind == tokIdent && p.peek(0).text == "to" {
 				p.next()
 				if p.peek(0).kind == tokIdent && p.peek(0).text == "max" {
 					p.next()
-					dst[start] = true
+					if msg.ReservedMaxFrom == 0 || start < msg.ReservedMaxFrom {
+						msg.ReservedMaxFrom = start
+					}
 				} else {
 					end, endLine, err := p.expectInt()
 					if err != nil {
 						return err
+					}
+					if end < minProtoFieldNumber || end > maxProtoFieldNumber {
+						return fmt.Errorf("%s:%d: invalid reserved field number %d", p.fileName, endLine, end)
 					}
 					if end < start {
 						return fmt.Errorf("%s:%d: invalid reserved range %d to %d", p.fileName, endLine, start, end)
@@ -690,11 +712,11 @@ func (p *proto3Parser) parseReserved(dst map[int]bool) error {
 						return fmt.Errorf("%s:%d: reserved range %d to %d exceeds limit", p.fileName, line, start, end)
 					}
 					for n := start; n <= end; n++ {
-						dst[n] = true
+						msg.ReservedNumbers[n] = true
 					}
 				}
 			} else {
-				dst[start] = true
+				msg.ReservedNumbers[start] = true
 			}
 		default:
 			return fmt.Errorf("%s:%d: expected reserved number or string, got %q", p.fileName, tok.line, tok.text)
@@ -740,7 +762,7 @@ func (p *proto3Parser) parseMapField() (*existingField, error) {
 	if err != nil {
 		return nil, err
 	}
-	if num < 1 {
+	if num < minProtoFieldNumber || num > maxProtoFieldNumber || (num >= reservedRangeStart && num <= reservedRangeEnd) {
 		return nil, fmt.Errorf("%s:%d: invalid field number %d", p.fileName, numLine, num)
 	}
 	if err := p.skipOptionalFieldOptions(); err != nil {
@@ -761,7 +783,7 @@ func (p *proto3Parser) parseMapField() (*existingField, error) {
 func (p *proto3Parser) parseRegularField() (*existingField, error) {
 	var isOptional, isRepeated bool
 	tok := p.peek(0)
-	if tok.kind == tokIdent {
+	if tok.kind == tokIdent && (p.peek(1).kind != tokIdent || p.peek(2).kind != tokPunct || p.peek(2).text != "=") {
 		switch tok.text {
 		case "optional":
 			isOptional = true
@@ -788,7 +810,7 @@ func (p *proto3Parser) parseRegularField() (*existingField, error) {
 	if err != nil {
 		return nil, err
 	}
-	if num < 1 {
+	if num < minProtoFieldNumber || num > maxProtoFieldNumber || (num >= reservedRangeStart && num <= reservedRangeEnd) {
 		return nil, fmt.Errorf("%s:%d: invalid field number %d", p.fileName, numLine, num)
 	}
 	if err := p.skipOptionalFieldOptions(); err != nil {

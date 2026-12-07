@@ -119,9 +119,12 @@ LongWrappedMessageName {
 	if msg == nil {
 		t.Fatal("LongWrappedMessageName not found")
 	}
-	wantReserved := map[int]bool{7: true, 10: true, 11: true, 12: true, 20: true}
+	wantReserved := map[int]bool{7: true, 10: true, 11: true, 12: true}
 	if diff := cmp.Diff(wantReserved, msg.ReservedNumbers); diff != "" {
 		t.Errorf("ReservedNumbers mismatch (-want +got):\n%s", diff)
+	}
+	if msg.ReservedMaxFrom != 20 {
+		t.Errorf("ReservedMaxFrom = %d, want 20", msg.ReservedMaxFrom)
 	}
 	wantSigs := map[string]string{
 		"message":  "optional string",
@@ -153,10 +156,22 @@ func TestParseProto3File_Error(t *testing.T) {
 		{name: "unterminated string", src: "syntax = \"proto3;\n"},
 		{name: "unterminated string EOF", src: `syntax = "proto3`},
 		{name: "unterminated escape", src: "syntax = \"\\"},
+		{name: "escaped newline in string", src: "syntax = \"proto3\";\nmessage M {\n  optional string x = 1 [json_name = \"foo\\\nbar\"];\n}\n"},
+		{name: "escaped CR in string", src: "syntax = \"proto3\";\nmessage M {\n  optional string x = 1 [json_name = \"foo\\\rbar\"];\n}\n"},
+		{name: "raw CR in string", src: "syntax = \"proto3\";\nmessage M {\n  optional string x = 1 [json_name = \"foo\rbar\"];\n}\n"},
 		{name: "unterminated block comment", src: "/* missing end"},
 		{name: "unexpected char", src: "syntax = @;"},
 		{name: "missing semicolon on field", src: "message A { optional string x = 1 }"},
 		{name: "zero field number", src: "message A { optional string x = 0; }"},
+		{name: "field number above max", src: "message A { optional string x = 536870912; }"},
+		{name: "field number in reserved range", src: "message A { optional string x = 19000; }"},
+		{name: "map field number above max", src: "message A { map<string, string> m = 536870912; }"},
+		{name: "reserved zero", src: "message A { reserved 0; }"},
+		{name: "reserved zero to range", src: "message A { reserved 0 to 5; }"},
+		{name: "reserved zero to max", src: "message A { reserved 0 to max; }"},
+		{name: "reserved above max", src: "message A { reserved 536870912; }"},
+		{name: "reserved range end above max", src: "message A { reserved 1 to 536870912; }"},
+		{name: "reserved to max above max", src: "message A { reserved 536870912 to max; }"},
 		{name: "unclosed message brace", src: "message A { optional string x = 1;"},
 		{name: "unclosed option bracket", src: "message A { optional string x = 1 [json_name = \"x\"; }"},
 		{name: "inverted reserved range", src: "message A { reserved 10 to 5; }"},
@@ -175,6 +190,71 @@ func TestParseProto3File_Error(t *testing.T) {
 				t.Errorf("error %q should include file:line prefix", err.Error())
 			}
 		})
+	}
+}
+
+func TestParseProto3File_KeywordNamedTypesAndMultipleToMax(t *testing.T) {
+	src := `syntax = "proto3";
+package test.v1;
+
+message Outer {
+  reserved 25;
+  reserved 30 to max;
+  reserved 15 to max;
+  reserved 1, 3 to 4;
+  message optional {
+    string v = 1;
+  }
+  message repeated {
+    string v = 1;
+  }
+  message required {
+    string v = 1;
+  }
+  optional x = 1;
+  repeated y = 2;
+  required z = 3;
+  optional optional a = 4;
+  optional .test.v1.Outer.optional b = 5;
+}
+`
+	parsed, err := parseProto3File("keyword_types.proto", src)
+	if err != nil {
+		t.Fatalf("parseProto3File() unexpected error: %v", err)
+	}
+	idx := &existingSchemaIndex{messages: make(map[string]*existingMessage)}
+	for _, m := range parsed.Messages {
+		idx.messages[m.FQN] = m
+	}
+	idx.resolveSignatures()
+
+	outer := idx.messages["test.v1.Outer"]
+	if outer == nil {
+		t.Fatal("test.v1.Outer not found")
+	}
+	if outer.ReservedMaxFrom != 15 {
+		t.Errorf("ReservedMaxFrom = %d, want 15", outer.ReservedMaxFrom)
+	}
+	wantReserved := map[int]bool{1: true, 3: true, 4: true}
+	if diff := cmp.Diff(wantReserved, outer.ReservedNumbers); diff != "" {
+		t.Errorf("ReservedNumbers mismatch (-want +got):\n%s", diff)
+	}
+	wantSigs := map[string]string{
+		"x": "test.v1.Outer.optional",
+		"y": "test.v1.Outer.repeated",
+		"z": "test.v1.Outer.required",
+		"a": "optional test.v1.Outer.optional",
+		"b": "optional test.v1.Outer.optional",
+	}
+	for fname, wantSig := range wantSigs {
+		ef := outer.Fields[fname]
+		if ef == nil {
+			t.Errorf("missing parsed field %q", fname)
+			continue
+		}
+		if ef.Signature != wantSig {
+			t.Errorf("field %q signature = %q, want %q", fname, ef.Signature, wantSig)
+		}
 	}
 }
 

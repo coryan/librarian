@@ -78,9 +78,14 @@ func annotateMessage(
 	}
 
 	reservedSet := make(map[int]bool)
+	reservedMaxFrom := 0
 	nextAvailable := 1
 	if existingMsg != nil {
+		reservedMaxFrom = existingMsg.ReservedMaxFrom
 		for num := range existingMsg.ReservedNumbers {
+			if reservedMaxFrom > 0 && num >= reservedMaxFrom {
+				continue
+			}
 			reservedSet[num] = true
 			if num+1 > nextAvailable {
 				nextAvailable = num + 1
@@ -91,6 +96,7 @@ func annotateMessage(
 				nextAvailable = ef.Number + 1
 			}
 		}
+		nextAvailable = skipProtobufReservedRange(nextAvailable)
 	}
 
 	fieldCtx := &messageAnnotateContext{
@@ -155,7 +161,7 @@ func annotateMessage(
 		}
 	}
 
-	reservedSpec := formatReservedSpec(reservedSet)
+	reservedSpec := formatReservedSpec(reservedSet, reservedMaxFrom)
 	return &messageAnnotation{
 		Name:         msgName,
 		CommentLines: commentLines,
@@ -165,14 +171,23 @@ func annotateMessage(
 	}, nil
 }
 
-func formatReservedSpec(reservedSet map[int]bool) string {
-	if len(reservedSet) == 0 {
-		return ""
+func skipProtobufReservedRange(n int) int {
+	if n >= reservedRangeStart && n <= reservedRangeEnd {
+		return reservedRangeEnd + 1
 	}
-	nums := slices.Sorted(maps.Keys(reservedSet))
-	parts := make([]string, len(nums))
-	for i, n := range nums {
-		parts[i] = strconv.Itoa(n)
+	return n
+}
+
+func formatReservedSpec(reservedSet map[int]bool, reservedMaxFrom int) string {
+	var parts []string
+	for _, n := range slices.Sorted(maps.Keys(reservedSet)) {
+		if reservedMaxFrom > 0 && n >= reservedMaxFrom {
+			continue
+		}
+		parts = append(parts, strconv.Itoa(n))
+	}
+	if reservedMaxFrom > 0 {
+		parts = append(parts, fmt.Sprintf("%d to max", reservedMaxFrom))
 	}
 	return strings.Join(parts, ", ")
 }

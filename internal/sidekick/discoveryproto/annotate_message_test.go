@@ -183,4 +183,169 @@ func TestAnnotateTopLevelMessage_Error(t *testing.T) {
 			t.Fatal("expected error for null property, got nil")
 		}
 	})
+
+	t.Run("allocation inside reserved to max rejected", func(t *testing.T) {
+		existing := &existingSchemaIndex{
+			messages: map[string]*existingMessage{
+				"p.M": {
+					FQN:             "p.M",
+					Fields:          map[string]*existingField{"keep": {Name: "keep", Number: 9, Optional: true, Signature: "optional string"}},
+					ReservedNumbers: map[int]bool{1: true},
+					ReservedMaxFrom: 10,
+				},
+			},
+		}
+		v := newTypeVertex("M", "p", &schema{
+			ID:   "M",
+			Type: "object",
+			Properties: map[string]*schema{
+				"keep":     {Type: "string"},
+				"brandNew": {Type: "string"},
+			},
+		}, false)
+		if _, err := annotateTopLevelMessage(map[string]*typeVertex{"M": v}, existing, v); err == nil {
+			t.Fatal("expected error allocating inside reserved 10 to max, got nil")
+		}
+	})
+
+	t.Run("allocation exceeding max protobuf field number rejected", func(t *testing.T) {
+		existing := &existingSchemaIndex{
+			messages: map[string]*existingMessage{
+				"p.M": {
+					FQN:    "p.M",
+					Fields: map[string]*existingField{"last": {Name: "last", Number: maxProtoFieldNumber, Optional: true, Signature: "optional string"}},
+				},
+			},
+		}
+		v := newTypeVertex("M", "p", &schema{
+			ID:   "M",
+			Type: "object",
+			Properties: map[string]*schema{
+				"last":     {Type: "string"},
+				"overflow": {Type: "string"},
+			},
+		}, false)
+		if _, err := annotateTopLevelMessage(map[string]*typeVertex{"M": v}, existing, v); err == nil {
+			t.Fatal("expected error exceeding max protobuf field number, got nil")
+		}
+	})
+
+	t.Run("allocation skipping 19000..19999 colliding with 20000 to max rejected", func(t *testing.T) {
+		existing := &existingSchemaIndex{
+			messages: map[string]*existingMessage{
+				"p.M": {
+					FQN:             "p.M",
+					Fields:          map[string]*existingField{"old": {Name: "old", Number: 18999, Optional: true, Signature: "optional string"}},
+					ReservedMaxFrom: 20000,
+				},
+			},
+		}
+		v := newTypeVertex("M", "p", &schema{
+			ID:   "M",
+			Type: "object",
+			Properties: map[string]*schema{
+				"old":   {Type: "string"},
+				"added": {Type: "string"},
+			},
+		}, false)
+		if _, err := annotateTopLevelMessage(map[string]*typeVertex{"M": v}, existing, v); err == nil {
+			t.Fatal("expected error when skipped field number hits 20000 to max, got nil")
+		}
+	})
+}
+
+func TestAnnotateTopLevelMessage_ReservedToMaxAndProtobufReservedRange(t *testing.T) {
+	t.Run("preserves to max and allocates gap before N", func(t *testing.T) {
+		existing := &existingSchemaIndex{
+			messages: map[string]*existingMessage{
+				"p.Item": {
+					FQN: "p.Item",
+					Fields: map[string]*existingField{
+						"keep": {Name: "keep", Number: 2, Optional: true, Signature: "optional string"},
+					},
+					ReservedNumbers: map[int]bool{1: true, 3: true, 4: true, 5: true, 12: true},
+					ReservedMaxFrom: 10,
+				},
+			},
+		}
+		v := newTypeVertex("Item", "p", &schema{
+			ID:   "Item",
+			Type: "object",
+			Properties: map[string]*schema{
+				"brandNew": {Type: "string"},
+				"keep":     {Type: "string"},
+			},
+		}, false)
+		got, err := annotateTopLevelMessage(map[string]*typeVertex{"Item": v}, existing, v)
+		if err != nil {
+			t.Fatalf("annotateTopLevelMessage() unexpected error: %v", err)
+		}
+		if got.ReservedSpec != "1, 3, 4, 5, 10 to max" {
+			t.Errorf("ReservedSpec = %q, want %q", got.ReservedSpec, "1, 3, 4, 5, 10 to max")
+		}
+		wantNums := map[string]int{"brand_new": 6, "keep": 2}
+		for _, f := range got.Fields {
+			if f.Number != wantNums[f.Name] {
+				t.Errorf("field %q number = %d, want %d", f.Name, f.Number, wantNums[f.Name])
+			}
+		}
+	})
+
+	t.Run("reserved-only to max message is not empty", func(t *testing.T) {
+		existing := &existingSchemaIndex{
+			messages: map[string]*existingMessage{
+				"p.EmptyWithMax": {
+					FQN:             "p.EmptyWithMax",
+					ReservedMaxFrom: 1,
+				},
+			},
+		}
+		v := newTypeVertex("EmptyWithMax", "p", &schema{
+			ID:         "EmptyWithMax",
+			Type:       "object",
+			Properties: map[string]*schema{},
+		}, false)
+		got, err := annotateTopLevelMessage(map[string]*typeVertex{"EmptyWithMax": v}, existing, v)
+		if err != nil {
+			t.Fatalf("annotateTopLevelMessage() unexpected error: %v", err)
+		}
+		if got.IsEmpty {
+			t.Error("message with reserved 1 to max must not be marked empty")
+		}
+		if got.ReservedSpec != "1 to max" {
+			t.Errorf("ReservedSpec = %q, want %q", got.ReservedSpec, "1 to max")
+		}
+	})
+
+	t.Run("skips protobuf implementation reserved range 19000..19999", func(t *testing.T) {
+		existing := &existingSchemaIndex{
+			messages: map[string]*existingMessage{
+				"p.Big": {
+					FQN: "p.Big",
+					Fields: map[string]*existingField{
+						"old_field": {Name: "old_field", Number: 18998, Optional: true, Signature: "optional string"},
+					},
+				},
+			},
+		}
+		v := newTypeVertex("Big", "p", &schema{
+			ID:   "Big",
+			Type: "object",
+			Properties: map[string]*schema{
+				"aNew":     {Type: "string"},
+				"bNew":     {Type: "string"},
+				"oldField": {Type: "string"},
+			},
+		}, false)
+		got, err := annotateTopLevelMessage(map[string]*typeVertex{"Big": v}, existing, v)
+		if err != nil {
+			t.Fatalf("annotateTopLevelMessage() unexpected error: %v", err)
+		}
+		wantNums := map[string]int{"a_new": 18999, "b_new": 20000, "old_field": 18998}
+		for _, f := range got.Fields {
+			if f.Number != wantNums[f.Name] {
+				t.Errorf("field %q number = %d, want %d", f.Name, f.Number, wantNums[f.Name])
+			}
+		}
+	})
 }

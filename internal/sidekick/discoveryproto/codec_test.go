@@ -185,6 +185,41 @@ func TestGenerate_Error(t *testing.T) {
 			t.Errorf("expected errOutputPathEscape when OutputDir is file, got %v", err)
 		}
 	})
+
+	t.Run("duplicate output path rejected", func(t *testing.T) {
+		dupJSON := `{
+			"name": "sample",
+			"version": "v1",
+			"basePath": "/sample/v1/",
+			"rootUrl": "https://sample.googleapis.com/",
+			"schemas": {
+				"Item": {"id": "Item", "type": "object", "properties": {"id": {"type": "string"}}}
+			},
+			"resources": {
+				"fooBar": {
+					"methods": {
+						"get": {"httpMethod": "GET", "path": "a", "response": {"$ref": "Item"}, "scopes": ["s"]}
+					}
+				},
+				"foo_bar": {
+					"methods": {
+						"get": {"httpMethod": "GET", "path": "b", "response": {"$ref": "Item"}, "scopes": ["s"]}
+					}
+				}
+			}
+		}`
+		outDir := t.TempDir()
+		_, err := Generate(t.Context(), &Options{
+			DocumentBytes:   []byte(dupJSON),
+			DocumentURL:     "file:///dup.json",
+			OutputDir:       outDir,
+			ExportOutputDir: t.TempDir(),
+			CopyrightYear:   "2026",
+		})
+		if !errors.Is(err, errDuplicateOutputPath) {
+			t.Errorf("expected errDuplicateOutputPath for colliding resources, got %v", err)
+		}
+	})
 }
 
 func TestValidateOutputPath(t *testing.T) {

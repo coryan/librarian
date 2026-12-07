@@ -15,12 +15,14 @@
 package discoveryproto
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 )
@@ -285,8 +287,123 @@ func TestGenerate_DefaultCopyrightYearAndDocPathFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	wantYearLine := fmt.Sprintf("// Copyright %d Google LLC\n", time.Now().UTC().Year())
+	if !strings.HasPrefix(string(data), wantYearLine) {
+		t.Errorf("expected default copyright header %q, got prefix %q", wantYearLine, string(data[:min(len(data), 40)]))
+	}
 	if !strings.Contains(string(data), "// "+docFile+"\n") {
 		t.Errorf("expected DocumentURL fallback to DocumentPath %q", docFile)
+	}
+}
+
+func TestGenerate_ExistingReservedToMaxAnd19000RangeEndToEnd(t *testing.T) {
+	existingDir := t.TempDir()
+	existingCommon := filepath.Join(existingDir, "google/cloud/demo/v1/internal/common_000.proto")
+	if err := os.MkdirAll(filepath.Dir(existingCommon), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(existingCommon, []byte(`syntax = "proto3";
+package google.cloud.cpp.demo.v1;
+
+message Item {
+  reserved 1, 3 to 5, 10 to max;
+  reserved "old_field";
+  optional string keep = 2 [json_name = "keep"];
+}
+
+message NearReservedRange {
+  optional string old_field = 18999 [json_name = "oldField"];
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	docJSON := `{
+		"name": "demo",
+		"version": "v1",
+		"revision": "20261106",
+		"basePath": "/demo/v1/",
+		"rootUrl": "https://demo.googleapis.com/",
+		"schemas": {
+			"Item": {
+				"id": "Item",
+				"type": "object",
+				"properties": {
+					"brandNew": {"type": "string"},
+					"keep": {"type": "string"}
+				}
+			},
+			"NearReservedRange": {
+				"id": "NearReservedRange",
+				"type": "object",
+				"properties": {
+					"newField": {"type": "string"},
+					"oldField": {"type": "string"}
+				}
+			}
+		},
+		"resources": {
+			"items": {
+				"methods": {
+					"get": {
+						"httpMethod": "GET",
+						"path": "items",
+						"response": {"$ref": "Item"},
+						"scopes": ["https://www.googleapis.com/auth/cloud-platform"]
+					},
+					"getNear": {
+						"httpMethod": "GET",
+						"path": "near",
+						"response": {"$ref": "NearReservedRange"},
+						"scopes": ["https://www.googleapis.com/auth/cloud-platform"]
+					}
+				}
+			}
+		}
+	}`
+
+	outDir := t.TempDir()
+	_, err := Generate(t.Context(), &Options{
+		DocumentBytes:    []byte(docJSON),
+		DocumentURL:      "file:///demo.json",
+		OutputDir:        outDir,
+		ExistingProtoDir: existingDir,
+		CopyrightYear:    "2026",
+	})
+	if err != nil {
+		t.Fatalf("Generate() unexpected error: %v", err)
+	}
+
+	gotBytes, err := os.ReadFile(filepath.Join(outDir, "google/cloud/demo/v1/internal/common_000.proto"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(gotBytes)
+	for _, want := range []string{
+		"  reserved 1, 3, 4, 5, 10 to max;\n",
+		`  optional string brand_new = 6 [json_name = "brandNew"];`,
+		`  optional string keep = 2 [json_name = "keep"];`,
+		`  optional string new_field = 20000 [json_name = "newField"];`,
+		`  optional string old_field = 18999 [json_name = "oldField"];`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("generated proto missing %q\nFull proto:\n%s", want, got)
+		}
+	}
+
+	// Verify allocating more fields than fit before "10 to max" returns an error.
+	overflowDoc := strings.Replace(docJSON,
+		`"brandNew": {"type": "string"},`,
+		`"f1": {"type": "string"}, "f2": {"type": "string"}, "f3": {"type": "string"}, "f4": {"type": "string"}, "f5": {"type": "string"},`,
+		1)
+	if _, err := Generate(t.Context(), &Options{
+		DocumentBytes:    []byte(overflowDoc),
+		DocumentURL:      "file:///demo.json",
+		OutputDir:        t.TempDir(),
+		ExistingProtoDir: existingDir,
+		CopyrightYear:    "2026",
+	}); err == nil {
+		t.Fatal("expected error when allocating into 10 to max reserved range, got nil")
 	}
 }
 

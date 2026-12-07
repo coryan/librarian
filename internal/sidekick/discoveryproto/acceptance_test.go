@@ -946,11 +946,10 @@ message Unrelated {
 			CopyrightYear:    testCopyrightYear,
 		})
 		if err != nil {
-			// Rejecting escaping imports explicitly is safe and acceptable.
-			return
+			t.Fatalf("Generate() failed on proto with escaping imports: %v", err)
 		}
-		// If escaping imports were skipped instead of returning an error,
-		// outside.proto MUST NOT have been loaded (name must be 1, never 99).
+		// Escaping imports MUST be skipped without reading outside.proto
+		// (name must be allocated 1, never 99).
 		got := mustReadFile(t, filepath.Join(outDir, "google/cloud/compute/v1/internal/common_000.proto"))
 		if strings.Contains(got, "name = 99") {
 			t.Fatalf("existing proto import escaped ExistingProtoDir and loaded field number 99:\n%s", got)
@@ -958,6 +957,183 @@ message Unrelated {
 		if !strings.Contains(got, `optional string name = 1 [json_name = "name"];`) {
 			t.Fatalf("expected name = 1 when escaping imports are skipped, got:\n%s", got)
 		}
+	})
+
+	t.Run("reserved to max preserved when unchanged and rejects new field inside max range", func(t *testing.T) {
+		existingProto := `syntax = "proto3";
+package google.cloud.cpp.compute.v1;
+message Item {
+  reserved 1, 3 to 5, 10 to max;
+  optional string name = 9 [json_name = "name"];
+}
+`
+		existingDir := t.TempDir()
+		mustWriteFile(t, filepath.Join(existingDir, "google/cloud/compute/v1/internal/common_000.proto"), existingProto)
+
+		// Unchanged fields: reserved 1, 3 to 5, 10 to max; is preserved intact.
+		outDir := t.TempDir()
+		if _, err := discoveryproto.Generate(t.Context(), &discoveryproto.Options{
+			DocumentBytes:    []byte(minimalItemDoc(`"name": {"type": "string"}`)),
+			DocumentURL:      "file:///workspace/doc.json",
+			OutputDir:        outDir,
+			ExistingProtoDir: existingDir,
+			CopyrightYear:    testCopyrightYear,
+		}); err != nil {
+			t.Fatalf("Generate() with unchanged fields and reserved to max failed: %v", err)
+		}
+		got := mustReadFile(t, filepath.Join(outDir, "google/cloud/compute/v1/internal/common_000.proto"))
+		assertContainsAll(t, "reserved to max common_000.proto", got, []string{
+			"  reserved 1, 3, 4, 5, 10 to max;\n",
+			`optional string name = 9 [json_name = "name"];`,
+		})
+
+		// Adding a new field would allocate 10, which falls inside 10..max -> error.
+		_, err := discoveryproto.Generate(t.Context(), &discoveryproto.Options{
+			DocumentBytes:    []byte(minimalItemDoc(`"extra": {"type": "string"}, "name": {"type": "string"}`)),
+			DocumentURL:      "file:///workspace/doc.json",
+			OutputDir:        t.TempDir(),
+			ExistingProtoDir: existingDir,
+			CopyrightYear:    testCopyrightYear,
+		})
+		if err == nil {
+			t.Fatalf("expected error allocating new field inside reserved 10 to max range, got nil")
+		}
+		if !strings.Contains(err.Error(), "reserved") && !strings.Contains(err.Error(), "max") && !strings.Contains(err.Error(), "field number") {
+			t.Errorf("unexpected error allocating inside reserved to max: %v", err)
+		}
+	})
+
+	t.Run("invalid reserved 0 rejected with error", func(t *testing.T) {
+		existingDir := t.TempDir()
+		mustWriteFile(t, filepath.Join(existingDir, "google/cloud/compute/v1/internal/common_000.proto"), `syntax = "proto3";
+package google.cloud.cpp.compute.v1;
+message Item {
+  reserved 0;
+  optional string name = 1 [json_name = "name"];
+}
+`)
+		_, err := discoveryproto.Generate(t.Context(), &discoveryproto.Options{
+			DocumentBytes:    []byte(minimalItemDoc(`"name": {"type": "string"}`)),
+			DocumentURL:      "file:///workspace/doc.json",
+			OutputDir:        t.TempDir(),
+			ExistingProtoDir: existingDir,
+			CopyrightYear:    testCopyrightYear,
+		})
+		if err == nil {
+			t.Fatalf("expected error for invalid reserved 0, got nil")
+		}
+		if !strings.Contains(err.Error(), "0") && !strings.Contains(err.Error(), "reserved") {
+			t.Errorf("unexpected error for invalid reserved 0: %v", err)
+		}
+	})
+
+	t.Run("escaped newline in existing proto string literal rejected with error", func(t *testing.T) {
+		existingDir := t.TempDir()
+		malformed := "syntax = \"proto3\";\npackage google.cloud.cpp.compute.v1;\nmessage Item {\n  optional string name = 1 [json_name = \"line1\\\nline2\"];\n}\n"
+		mustWriteFile(t, filepath.Join(existingDir, "google/cloud/compute/v1/internal/common_000.proto"), malformed)
+
+		_, err := discoveryproto.Generate(t.Context(), &discoveryproto.Options{
+			DocumentBytes:    []byte(minimalItemDoc(`"name": {"type": "string"}`)),
+			DocumentURL:      "file:///workspace/doc.json",
+			OutputDir:        t.TempDir(),
+			ExistingProtoDir: existingDir,
+			CopyrightYear:    testCopyrightYear,
+		})
+		if err == nil {
+			t.Fatalf("expected error for escaped newline in string literal, got nil")
+		}
+	})
+
+	t.Run("new field number skips protobuf reserved range 19000..19999", func(t *testing.T) {
+		existingDir := t.TempDir()
+		mustWriteFile(t, filepath.Join(existingDir, "google/cloud/compute/v1/internal/common_000.proto"), `syntax = "proto3";
+package google.cloud.cpp.compute.v1;
+message Item {
+  optional string existing = 18999 [json_name = "existing"];
+}
+`)
+		outDir := t.TempDir()
+		if _, err := discoveryproto.Generate(t.Context(), &discoveryproto.Options{
+			DocumentBytes:    []byte(minimalItemDoc(`"added": {"type": "string"}, "existing": {"type": "string"}`)),
+			DocumentURL:      "file:///workspace/doc.json",
+			OutputDir:        outDir,
+			ExistingProtoDir: existingDir,
+			CopyrightYear:    testCopyrightYear,
+		}); err != nil {
+			t.Fatalf("Generate() failed skipping 19000..19999: %v", err)
+		}
+		got := mustReadFile(t, filepath.Join(outDir, "google/cloud/compute/v1/internal/common_000.proto"))
+		assertContainsAll(t, "skipped 19000..19999 common_000.proto", got, []string{
+			`optional string added = 20000 [json_name = "added"];`,
+			`optional string existing = 18999 [json_name = "existing"];`,
+		})
+	})
+
+	t.Run("field whose message type is named optional parsed cleanly", func(t *testing.T) {
+		existingDir := t.TempDir()
+		mustWriteFile(t, filepath.Join(existingDir, "google/cloud/compute/v1/internal/common_000.proto"), `syntax = "proto3";
+package google.cloud.cpp.compute.v1;
+message optional {
+  optional string v = 1 [json_name = "v"];
+}
+message Item {
+  optional x = 7 [json_name = "x"];
+}
+`)
+		doc := `{
+			"name": "compute",
+			"version": "v1",
+			"revision": "20261106",
+			"basePath": "/compute/v1/",
+			"rootUrl": "https://compute.googleapis.com/",
+			"schemas": {
+				"Item": {
+					"id": "Item",
+					"type": "object",
+					"properties": {
+						"x": {"$ref": "optional", "required": true}
+					}
+				},
+				"optional": {
+					"id": "optional",
+					"type": "object",
+					"properties": {
+						"v": {"type": "string"}
+					}
+				}
+			},
+			"resources": {
+				"items": {
+					"methods": {
+						"get": {
+							"httpMethod": "GET",
+							"path": "projects/{project}/items/{item}",
+							"parameterOrder": ["project", "item"],
+							"parameters": {
+								"item": {"type": "string", "required": true},
+								"project": {"type": "string", "required": true}
+							},
+							"response": {"$ref": "Item"},
+							"scopes": ["https://www.googleapis.com/auth/compute"]
+						}
+					}
+				}
+			}
+		}`
+		outDir := t.TempDir()
+		if _, err := discoveryproto.Generate(t.Context(), &discoveryproto.Options{
+			DocumentBytes:    []byte(doc),
+			DocumentURL:      "file:///workspace/doc.json",
+			OutputDir:        outDir,
+			ExistingProtoDir: existingDir,
+			CopyrightYear:    testCopyrightYear,
+		}); err != nil {
+			t.Fatalf("Generate() failed with message type named optional: %v", err)
+		}
+		got := mustReadFile(t, filepath.Join(outDir, "google/cloud/compute/v1/internal/common_000.proto"))
+		assertContainsAll(t, "optional-typed field common_000.proto", got, []string{
+			`optional x = 7 [(google.api.field_behavior) = REQUIRED, json_name = "x"];`,
+		})
 	})
 }
 

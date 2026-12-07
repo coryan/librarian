@@ -253,6 +253,20 @@ func isCompatibleExistingType(existingSig, newSig string) bool {
 	return false
 }
 
+func allocateFieldNumber(qualifiedMsgName, protoFieldName string, nextAvailable *int, reservedMaxFrom int) (int, error) {
+	num := skipProtobufReservedRange(*nextAvailable)
+	if reservedMaxFrom > 0 && num >= reservedMaxFrom {
+		return 0, fmt.Errorf("message %s field %s cannot allocate field number %d inside reserved range %d to max",
+			qualifiedMsgName, protoFieldName, num, reservedMaxFrom)
+	}
+	if num > maxProtoFieldNumber {
+		return 0, fmt.Errorf("message %s field %s field number %d exceeds maximum protobuf field number %d",
+			qualifiedMsgName, protoFieldName, num, maxProtoFieldNumber)
+	}
+	*nextAvailable = skipProtobufReservedRange(num + 1)
+	return num, nil
+}
+
 func resolveFieldTypeNames(
 	info fieldTypeInfo,
 	currentPkg string,
@@ -328,6 +342,10 @@ func annotateField(
 
 	newSig := introducer + qualifiedTypeName
 	var fieldNum int
+	reservedMaxFrom := 0
+	if existingMsg != nil {
+		reservedMaxFrom = existingMsg.ReservedMaxFrom
+	}
 	if existingMsg != nil {
 		if ef, ok := existingMsg.Fields[protoFieldName]; ok {
 			if !isCompatibleExistingType(ef.Signature, newSig) {
@@ -335,12 +353,16 @@ func annotateField(
 			}
 			fieldNum = ef.Number
 		} else {
-			fieldNum = *nextAvailable
-			*nextAvailable++
+			fieldNum, err = allocateFieldNumber(ctx.qualifiedMsgName, protoFieldName, nextAvailable, reservedMaxFrom)
+			if err != nil {
+				return nil, "", err
+			}
 		}
 	} else {
-		fieldNum = *nextAvailable
-		*nextAvailable++
+		fieldNum, err = allocateFieldNumber(ctx.qualifiedMsgName, protoFieldName, nextAvailable, reservedMaxFrom)
+		if err != nil {
+			return nil, "", err
+		}
 	}
 
 	var commentLines []string
