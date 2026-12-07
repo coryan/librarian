@@ -221,3 +221,58 @@ func TestValidatePathWithinRoot(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateRelativeDirOrDot(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "dot",
+			input: ".",
+			want:  ".",
+		},
+		{
+			name:  "dot slash",
+			input: "./",
+			want:  ".",
+		},
+		{
+			name:  "relative subdir",
+			input: "protos/discovery/",
+			want:  "protos/discovery",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := validateRelativeDirOrDot(test.input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(test.want, got); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestValidateRelativeDirOrDot_Error(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		input string
+	}{
+		{name: "empty", input: ""},
+		{name: "whitespace", input: "   "},
+		{name: "absolute", input: "/tmp/out"},
+		{name: "parent traversal", input: "../out"},
+		{name: "embedded parent traversal", input: "foo/../bar"},
+		{name: "parent to dot", input: "foo/.."},
+		{name: "backslash", input: `foo\bar`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := validateRelativeDirOrDot(test.input); !errors.Is(err, ErrInvalidProductPath) {
+				t.Errorf("validateRelativeDirOrDot(%q) error = %v, wantErr %v", test.input, err, ErrInvalidProductPath)
+			}
+		})
+	}
+}

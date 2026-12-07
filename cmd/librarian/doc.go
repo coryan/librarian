@@ -126,7 +126,8 @@ Examples:
 
 Flags:
 
-	--all       generate all libraries
+	--all               generate all libraries
+	--discovery-protos  generate .proto files from configured Discovery documents only
 
 A typical librarian workflow for regenerating every library against the
 latest API definitions is:

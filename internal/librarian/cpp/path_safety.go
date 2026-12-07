@@ -57,6 +57,17 @@ func sanitizeLibraryName(raw string) string {
 }
 
 func validateRelativePath(p string) (string, error) {
+	cleaned, err := validateRelativeDirOrDot(p)
+	if err != nil {
+		return "", err
+	}
+	if cleaned == "." {
+		return "", fmt.Errorf("%w: %q escapes workspace root", ErrInvalidProductPath, p)
+	}
+	return cleaned, nil
+}
+
+func validateRelativeDirOrDot(p string) (string, error) {
 	trimmed := strings.TrimSpace(p)
 	if trimmed == "" {
 		return "", fmt.Errorf("%w: empty path", ErrInvalidProductPath)
@@ -64,8 +75,14 @@ func validateRelativePath(p string) (string, error) {
 	if strings.HasPrefix(trimmed, "/") || filepath.IsAbs(trimmed) || strings.Contains(trimmed, "\\") {
 		return "", fmt.Errorf("%w: %q must be relative", ErrInvalidProductPath, p)
 	}
-	cleaned := strings.TrimSuffix(path.Clean(filepath.ToSlash(trimmed)), "/")
-	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+	slash := filepath.ToSlash(trimmed)
+	for seg := range strings.SplitSeq(slash, "/") {
+		if seg == ".." {
+			return "", fmt.Errorf("%w: %q escapes workspace root", ErrInvalidProductPath, p)
+		}
+	}
+	cleaned := strings.TrimSuffix(path.Clean(slash), "/")
+	if cleaned == ".." || strings.HasPrefix(cleaned, "../") {
 		return "", fmt.Errorf("%w: %q escapes workspace root", ErrInvalidProductPath, p)
 	}
 	return cleaned, nil

@@ -137,6 +137,79 @@ func TestFillDefaults(t *testing.T) {
 			},
 		},
 		{
+			name: "cpp defaults populate discovery_protos output_path without overriding explicit output_path",
+			defaults: &config.Default{
+				Cpp: &config.CppDefault{
+					DiscoveryProtoPath: "protos",
+				},
+			},
+			lib: &config.Library{
+				Output: "google/cloud/compute",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						DocumentPath:      "generator/discovery/compute_public_google_rest_v1.json",
+						OperationServices: []string{"GlobalOperations"},
+					},
+				},
+			},
+			want: &config.Library{
+				Output: "google/cloud/compute",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						DocumentPath:      "generator/discovery/compute_public_google_rest_v1.json",
+						OutputPath:        "protos",
+						OperationServices: []string{"GlobalOperations"},
+					},
+				},
+			},
+		},
+		{
+			name: "cpp defaults preserve explicit discovery_protos output_path",
+			defaults: &config.Default{
+				Cpp: &config.CppDefault{
+					DiscoveryProtoPath: "protos",
+				},
+			},
+			lib: &config.Library{
+				Output: "google/cloud/compute",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						DocumentPath: "generator/discovery/compute_public_google_rest_v1.json",
+						OutputPath:   "custom_protos",
+					},
+				},
+			},
+			want: &config.Library{
+				Output: "google/cloud/compute",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						DocumentPath: "generator/discovery/compute_public_google_rest_v1.json",
+						OutputPath:   "custom_protos",
+					},
+				},
+			},
+		},
+		{
+			name: "cpp defaults do not populate output_path on empty discovery_protos",
+			defaults: &config.Default{
+				Cpp: &config.CppDefault{
+					DiscoveryProtoPath: "protos",
+				},
+			},
+			lib: &config.Library{
+				Output: "google/cloud/empty_dp",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{},
+				},
+			},
+			want: &config.Library{
+				Output: "google/cloud/empty_dp",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{},
+				},
+			},
+		},
+		{
 			name: "dart defaults",
 			defaults: &config.Default{
 				Dart: &config.DartPackage{
@@ -2267,6 +2340,76 @@ func TestMergeCpp(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "merges discovery_protos field by field",
+			dst: &config.CppLibrary{
+				DiscoveryProtos: &config.CppDiscoveryProtos{
+					DocumentPath:      "generator/discovery/base.json",
+					DocumentURL:       "file:///workspace/generator/discovery/base.json",
+					OutputPath:        "protos",
+					ExportOutputPath:  ".",
+					CopyrightYear:     "2025",
+					OperationServices: []string{"GlobalOperations"},
+				},
+			},
+			src: &config.CppLibrary{
+				DiscoveryProtos: &config.CppDiscoveryProtos{
+					DocumentURL:       "file:///workspace/generator/discovery/preview.json",
+					CopyrightYear:     "2026",
+					OperationServices: []string{"GlobalOperations", "ZoneOperations"},
+				},
+			},
+			want: &config.CppLibrary{
+				DiscoveryProtos: &config.CppDiscoveryProtos{
+					DocumentPath:      "generator/discovery/base.json",
+					DocumentURL:       "file:///workspace/generator/discovery/preview.json",
+					OutputPath:        "protos",
+					ExportOutputPath:  ".",
+					CopyrightYear:     "2026",
+					OperationServices: []string{"GlobalOperations", "ZoneOperations"},
+				},
+			},
+		},
+		{
+			name: "merges discovery_protos when only src sets it",
+			dst:  &config.CppLibrary{OmitDocDir: true},
+			src: &config.CppLibrary{
+				DiscoveryProtos: &config.CppDiscoveryProtos{
+					DocumentPath:      "generator/discovery/preview.json",
+					OutputPath:        "preview_protos",
+					ExportOutputPath:  "preview",
+					OperationServices: []string{"RegionOperations"},
+				},
+			},
+			want: &config.CppLibrary{
+				OmitDocDir: true,
+				DiscoveryProtos: &config.CppDiscoveryProtos{
+					DocumentPath:      "generator/discovery/preview.json",
+					OutputPath:        "preview_protos",
+					ExportOutputPath:  "preview",
+					OperationServices: []string{"RegionOperations"},
+				},
+			},
+		},
+		{
+			name: "preserves dst discovery_protos when src discovery_protos is nil",
+			dst: &config.CppLibrary{
+				DiscoveryProtos: &config.CppDiscoveryProtos{
+					DocumentPath:      "generator/discovery/base.json",
+					OutputPath:        "protos",
+					OperationServices: []string{"GlobalOperations"},
+				},
+			},
+			src: &config.CppLibrary{OmitDocDir: true},
+			want: &config.CppLibrary{
+				OmitDocDir: true,
+				DiscoveryProtos: &config.CppDiscoveryProtos{
+					DocumentPath:      "generator/discovery/base.json",
+					OutputPath:        "protos",
+					OperationServices: []string{"GlobalOperations"},
+				},
+			},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			got := mergeCpp(test.dst, test.src)
@@ -2275,12 +2418,39 @@ func TestMergeCpp(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("mergeCpp clones DiscoveryProtos OperationServices without aliasing", func(t *testing.T) {
+		dstOps := []string{"GlobalOperations"}
+		srcOps := []string{"ZoneOperations"}
+		gotInherited := mergeCpp(
+			&config.CppLibrary{DiscoveryProtos: &config.CppDiscoveryProtos{DocumentPath: "a.json", OperationServices: dstOps}},
+			&config.CppLibrary{OmitDocDir: true},
+		)
+		gotInherited.DiscoveryProtos.OperationServices[0] = "Mutated"
+		if dstOps[0] != "GlobalOperations" {
+			t.Errorf("dst OperationServices mutated to %v", dstOps)
+		}
+
+		gotOverride := mergeCpp(
+			&config.CppLibrary{DiscoveryProtos: &config.CppDiscoveryProtos{DocumentPath: "a.json", OperationServices: dstOps}},
+			&config.CppLibrary{DiscoveryProtos: &config.CppDiscoveryProtos{OperationServices: srcOps}},
+		)
+		gotOverride.DiscoveryProtos.OperationServices[0] = "Mutated"
+		if srcOps[0] != "ZoneOperations" {
+			t.Errorf("src OperationServices mutated to %v", srcOps)
+		}
+	})
 }
 
 func TestFillCpp_DoesNotMutateInput(t *testing.T) {
 	origSub := &config.CppCommentSubstitution{Target: "svc", Replacement: "lib"}
+	origDP := &config.CppDiscoveryProtos{
+		DocumentPath:      "generator/discovery/compute.json",
+		OperationServices: []string{"GlobalOperations"},
+	}
 	origCpp := &config.CppLibrary{
 		ClassCommentSubstitutions: []*config.CppCommentSubstitution{origSub},
+		DiscoveryProtos:           origDP,
 	}
 	lib := &config.Library{
 		Name: "foo",
@@ -2288,8 +2458,9 @@ func TestFillCpp_DoesNotMutateInput(t *testing.T) {
 	}
 	d := &config.Default{
 		Cpp: &config.CppDefault{
-			ClangFormatConfig: ".clang-format",
-			GenerateScaffold:  new(true),
+			DiscoveryProtoPath: "protos",
+			ClangFormatConfig:  ".clang-format",
+			GenerateScaffold:   new(true),
 			ClassCommentSubstitutions: []*config.CppCommentSubstitution{
 				{Target: "def", Replacement: "default"},
 			},
@@ -2299,6 +2470,19 @@ func TestFillCpp_DoesNotMutateInput(t *testing.T) {
 	got := fillCpp(lib, d)
 	if got.Cpp == origCpp {
 		t.Fatal("fillCpp mutated input Cpp pointer instead of shallow copying")
+	}
+	if got.Cpp.DiscoveryProtos == origDP {
+		t.Fatal("fillCpp mutated input DiscoveryProtos pointer instead of copying")
+	}
+	if origDP.OutputPath != "" {
+		t.Errorf("input origDP.OutputPath mutated to %q, want empty", origDP.OutputPath)
+	}
+	if got.Cpp.DiscoveryProtos.OutputPath != "protos" {
+		t.Errorf("got DiscoveryProtos.OutputPath = %q, want %q", got.Cpp.DiscoveryProtos.OutputPath, "protos")
+	}
+	got.Cpp.DiscoveryProtos.OperationServices[0] = "Mutated"
+	if origDP.OperationServices[0] != "GlobalOperations" {
+		t.Errorf("input origDP.OperationServices mutated to %v", origDP.OperationServices)
 	}
 	if origCpp.ClangFormatConfig != "" || origCpp.GenerateScaffold != nil || len(origCpp.ClassCommentSubstitutions) != 1 {
 		t.Errorf("input origCpp mutated: %+v", origCpp)
