@@ -61,6 +61,7 @@ func Validate(cfg *config.Config) error {
 				errs = append(errs, fmt.Errorf("library %q output: %w", lib.Name, err))
 			}
 		}
+		errs = append(errs, validateDiscoveryProtos(lib.Name, lib.Cpp.DiscoveryProtos)...)
 		errs = append(errs, validateHTTPOperationServices(lib.Name, "", lib.Cpp.HTTPOperationServices)...)
 		errs = append(errs, validatePaginationOverrides(lib.Name, "", lib.Cpp.PaginationOverrides)...)
 		for _, svc := range lib.Cpp.Services {
@@ -71,6 +72,34 @@ func Validate(cfg *config.Config) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func validateDiscoveryProtos(libName string, dp *config.CppDiscoveryProtos) []error {
+	if isEmptyDiscoveryProtos(dp) {
+		return nil
+	}
+	var errs []error
+	if strings.TrimSpace(dp.DocumentPath) == "" {
+		errs = append(errs, fmt.Errorf("library %q discovery_protos: document_path is required", libName))
+	} else if _, err := validateRelativePath(dp.DocumentPath); err != nil {
+		errs = append(errs, fmt.Errorf("library %q discovery_protos document_path: %w", libName, err))
+	}
+	if dp.OutputPath != "" {
+		if _, err := validateRelativePath(dp.OutputPath); err != nil {
+			errs = append(errs, fmt.Errorf("library %q discovery_protos output_path: %w", libName, err))
+		}
+	}
+	if dp.ExportOutputPath != "" {
+		if _, err := validateRelativeDirOrDot(dp.ExportOutputPath); err != nil {
+			errs = append(errs, fmt.Errorf("library %q discovery_protos export_output_path: %w", libName, err))
+		}
+	}
+	for i, svc := range dp.OperationServices {
+		if strings.TrimSpace(svc) == "" {
+			errs = append(errs, fmt.Errorf("library %q discovery_protos: operation_services[%d] must not be empty", libName, i))
+		}
+	}
+	return errs
 }
 
 func validateService(lib *config.Library, svc *config.CppService) []error {

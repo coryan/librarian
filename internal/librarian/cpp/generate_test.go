@@ -818,3 +818,47 @@ func TestPreflight(t *testing.T) {
 		t.Errorf("Preflight() unexpected error after BUILD.bazel added: %v", err)
 	}
 }
+
+func TestPreflightAndGenerate_DiscoveryProtoOnlyNoOp(t *testing.T) {
+	lib := &config.Library{
+		Name: "compute_protos",
+		Cpp: &config.CppLibrary{
+			DiscoveryProtos: &config.CppDiscoveryProtos{
+				DocumentPath: "generator/discovery/compute_public_google_rest_v1.json",
+			},
+		},
+	}
+
+	if err := Preflight(&config.Config{}, lib, nil); err != nil {
+		t.Errorf("Preflight() on discovery-proto-only library = %v, want nil", err)
+	}
+	if err := Generate(t.Context(), &config.Config{}, lib, nil); err != nil {
+		t.Errorf("Generate() on discovery-proto-only library = %v, want nil", err)
+	}
+
+	// Preserve ErrNoServices when DiscoveryProtos is nil and Services is empty.
+	noDiscoveryLib := &config.Library{
+		Name: "empty_cpp",
+		Cpp:  &config.CppLibrary{},
+	}
+	if err := Preflight(&config.Config{}, noDiscoveryLib, &sources.Sources{}); !errors.Is(err, ErrNoServices) {
+		t.Errorf("Preflight() on empty cpp library = %v, want %v", err, ErrNoServices)
+	}
+	if err := Generate(t.Context(), &config.Config{}, noDiscoveryLib, &sources.Sources{}); !errors.Is(err, ErrNoServices) {
+		t.Errorf("Generate() on empty cpp library = %v, want %v", err, ErrNoServices)
+	}
+
+	// Preserve ErrNoServices when DiscoveryProtos is an empty untidied struct and Services is empty.
+	emptyDiscoveryLib := &config.Library{
+		Name: "empty_dp",
+		Cpp: &config.CppLibrary{
+			DiscoveryProtos: &config.CppDiscoveryProtos{},
+		},
+	}
+	if err := Preflight(&config.Config{}, emptyDiscoveryLib, &sources.Sources{}); !errors.Is(err, ErrNoServices) {
+		t.Errorf("Preflight() on empty discovery_protos library = %v, want %v", err, ErrNoServices)
+	}
+	if err := Generate(t.Context(), &config.Config{}, emptyDiscoveryLib, &sources.Sources{}); !errors.Is(err, ErrNoServices) {
+		t.Errorf("Generate() on empty discovery_protos library = %v, want %v", err, ErrNoServices)
+	}
+}

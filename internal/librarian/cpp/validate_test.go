@@ -29,6 +29,34 @@ func TestValidate(t *testing.T) {
 			nil,
 			{Name: "non_cpp"},
 			{
+				Name: "empty_discovery_protos",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{},
+				},
+			},
+			{
+				Name: "compute_protos_only",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						DocumentPath:      "generator/discovery/compute_public_google_rest_v1.json",
+						DocumentURL:       "file:///workspace/generator/discovery/compute_public_google_rest_v1.json",
+						OutputPath:        "protos",
+						ExportOutputPath:  ".",
+						CopyrightYear:     "2026",
+						OperationServices: []string{"GlobalOperations", "ZoneOperations"},
+					},
+				},
+			},
+			{
+				Name: "compute_protos_export_subdir",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						DocumentPath:     "generator/discovery/compute.json",
+						ExportOutputPath: "exports/headers",
+					},
+				},
+			},
+			{
 				Name:          "widget_v1",
 				Output:        "google/cloud/widget_v1",
 				CopyrightYear: "2026",
@@ -295,6 +323,164 @@ func TestValidate_Errors(t *testing.T) {
 				},
 			},
 			wantSub: "pagination_overrides",
+		},
+		{
+			name: "discovery_protos missing document_path",
+			lib: &config.Library{
+				Name: "compute",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						OutputPath: "protos",
+					},
+				},
+			},
+			wantSub: "document_path is required",
+		},
+		{
+			name: "discovery_protos whitespace document_path",
+			lib: &config.Library{
+				Name: "compute",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						DocumentPath: "   ",
+					},
+				},
+			},
+			wantSub: "document_path is required",
+		},
+		{
+			name: "discovery_protos copyright_year without document_path",
+			lib: &config.Library{
+				Name: "compute",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						CopyrightYear: "2026",
+					},
+				},
+			},
+			wantSub: "document_path is required",
+		},
+		{
+			name: "discovery_protos absolute document_path",
+			lib: &config.Library{
+				Name: "compute",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						DocumentPath: "/etc/compute.json",
+					},
+				},
+			},
+			wantErr: ErrInvalidProductPath,
+			wantSub: "document_path",
+		},
+		{
+			name: "discovery_protos traversal document_path",
+			lib: &config.Library{
+				Name: "compute",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						DocumentPath: "../compute.json",
+					},
+				},
+			},
+			wantErr: ErrInvalidProductPath,
+			wantSub: "document_path",
+		},
+		{
+			name: "discovery_protos backslash document_path",
+			lib: &config.Library{
+				Name: "compute",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						DocumentPath: `generator\compute.json`,
+					},
+				},
+			},
+			wantErr: ErrInvalidProductPath,
+			wantSub: "document_path",
+		},
+		{
+			name: "discovery_protos dot output_path",
+			lib: &config.Library{
+				Name: "compute",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						DocumentPath: "generator/compute.json",
+						OutputPath:   ".",
+					},
+				},
+			},
+			wantErr: ErrInvalidProductPath,
+			wantSub: "output_path",
+		},
+		{
+			name: "discovery_protos traversal output_path",
+			lib: &config.Library{
+				Name: "compute",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						DocumentPath: "generator/compute.json",
+						OutputPath:   "../protos",
+					},
+				},
+			},
+			wantErr: ErrInvalidProductPath,
+			wantSub: "output_path",
+		},
+		{
+			name: "discovery_protos absolute output_path",
+			lib: &config.Library{
+				Name: "compute",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						DocumentPath: "generator/compute.json",
+						OutputPath:   "/tmp/protos",
+					},
+				},
+			},
+			wantErr: ErrInvalidProductPath,
+			wantSub: "output_path",
+		},
+		{
+			name: "discovery_protos absolute export_output_path",
+			lib: &config.Library{
+				Name: "compute",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						DocumentPath:     "generator/compute.json",
+						ExportOutputPath: "/tmp/exports",
+					},
+				},
+			},
+			wantErr: ErrInvalidProductPath,
+			wantSub: "export_output_path",
+		},
+		{
+			name: "discovery_protos traversal export_output_path",
+			lib: &config.Library{
+				Name: "compute",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						DocumentPath:     "generator/compute.json",
+						ExportOutputPath: "../exports",
+					},
+				},
+			},
+			wantErr: ErrInvalidProductPath,
+			wantSub: "export_output_path",
+		},
+		{
+			name: "discovery_protos empty operation_services entry",
+			lib: &config.Library{
+				Name: "compute",
+				Cpp: &config.CppLibrary{
+					DiscoveryProtos: &config.CppDiscoveryProtos{
+						DocumentPath:      "generator/compute.json",
+						OperationServices: []string{"GlobalOperations", "   "},
+					},
+				},
+			},
+			wantSub: "operation_services[1]",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

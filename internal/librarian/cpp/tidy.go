@@ -25,6 +25,9 @@ func Tidy(lib *config.Library) (*config.Library, error) {
 		return lib, nil
 	}
 	var err error
+	if lib.Cpp.DiscoveryProtos, err = yaml.ClearIfEmpty(lib.Cpp.DiscoveryProtos); err != nil {
+		return nil, err
+	}
 	if lib.Cpp, err = yaml.ClearIfEmpty(lib.Cpp); err != nil {
 		return nil, err
 	}

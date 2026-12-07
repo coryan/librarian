@@ -108,6 +108,11 @@ type CppLibrary struct {
 	// (e.g., "BigQuery").
 	Acronyms []string `yaml:"acronyms,omitempty"`
 
+	// DiscoveryProtos configures Phase 1 synthesis of .proto definitions and
+	// optional C++ IWYU *_proto_export.h headers from a Google API Discovery
+	// Document.
+	DiscoveryProtos *CppDiscoveryProtos `yaml:"discovery_protos,omitempty"`
+
 	// HTTPOperationServices configures polling and cancellation for custom HTTP
 	// long-running operation services referenced by google.cloud.operation_service.
 	HTTPOperationServices []*CppHTTPOperationService `yaml:"http_operation_services,omitempty"`
@@ -118,6 +123,39 @@ type CppLibrary struct {
 
 	// Services lists the protobuf service targets generated for this library.
 	Services []*CppService `yaml:"services,omitempty"`
+}
+
+// CppDiscoveryProtos configures Discovery Document to Protobuf (.proto)
+// synthesis for a C++ library.
+type CppDiscoveryProtos struct {
+	// DocumentPath is the workspace-relative path to the Discovery Document
+	// JSON file (for example,
+	// "generator/discovery/compute_public_google_rest_v1.json").
+	DocumentPath string `yaml:"document_path,omitempty"`
+
+	// DocumentURL is the source URL comment emitted in the generated .proto
+	// file header preamble (for example,
+	// "file:///workspace/generator/discovery/compute_public_google_rest_v1.json").
+	// Defaults to DocumentPath if omitted.
+	DocumentURL string `yaml:"document_url,omitempty"`
+
+	// OutputPath is the root directory where generated .proto files are
+	// written. Defaults to Default.Cpp.DiscoveryProtoPath, or "protos" if unset.
+	OutputPath string `yaml:"output_path,omitempty"`
+
+	// ExportOutputPath is the optional root directory where C++
+	// IWYU *_proto_export.h headers are written (for example, "."). When empty,
+	// export headers are not emitted.
+	ExportOutputPath string `yaml:"export_output_path,omitempty"`
+
+	// CopyrightYear overrides the copyright year emitted in generated .proto
+	// and *_proto_export.h headers. Defaults to the current UTC year.
+	CopyrightYear string `yaml:"copyright_year,omitempty"`
+
+	// OperationServices lists service names (such as "GlobalOperations",
+	// "RegionOperations", "ZoneOperations") that implement long-running
+	// operation polling rather than returning asynchronous LROs.
+	OperationServices []string `yaml:"operation_services,omitempty"`
 }
 
 // CppService configures C++ GAPIC code generation for a single proto service

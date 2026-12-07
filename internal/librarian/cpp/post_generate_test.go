@@ -626,6 +626,39 @@ GOOGLE_CLOUD_CPP_GA_LIBRARIES = [
 			wantCMake: initialCMake,
 			wantBzl:   initialBzl,
 		},
+		{
+			name: "skips discovery-proto-only libraries with or without output under generate_scaffold",
+			cfg: &config.Config{
+				Language: config.LanguageCpp,
+				Default: &config.Default{
+					Cpp: &config.CppDefault{
+						GenerateScaffold: new(true),
+					},
+				},
+				Libraries: []*config.Library{
+					{
+						Name: "compute_protos_no_output",
+						Cpp: &config.CppLibrary{
+							DiscoveryProtos: &config.CppDiscoveryProtos{
+								DocumentPath: "generator/discovery/compute_public_google_rest_v1.json",
+							},
+						},
+					},
+					{
+						Name:   "compute_protos_with_output",
+						Output: "google/cloud/compute_protos",
+						Cpp: &config.CppLibrary{
+							GenerateScaffold: new(true),
+							DiscoveryProtos: &config.CppDiscoveryProtos{
+								DocumentPath: "generator/discovery/compute_public_google_rest_v1.json",
+							},
+						},
+					},
+				},
+			},
+			wantCMake: initialCMake,
+			wantBzl:   initialBzl,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			repoDir := t.TempDir()

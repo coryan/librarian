@@ -86,10 +86,17 @@ type codeGenJob struct {
 	effectiveSvc *config.CppService
 }
 
+func isDiscoveryProtoOnlyLibrary(library *config.Library) bool {
+	return library != nil && library.Cpp != nil && !isEmptyDiscoveryProtos(library.Cpp.DiscoveryProtos) && len(library.Cpp.Services) == 0
+}
+
 // Preflight validates a library's C++ service plan and external build
 // metadata (such as scaffold Bazel dependencies) before existing generated
 // directories are cleaned.
 func Preflight(cfg *config.Config, library *config.Library, src *sources.Sources) error {
+	if isDiscoveryProtoOnlyLibrary(library) {
+		return nil
+	}
 	artifactJobs, _, err := prepareJobs(cfg, library, src)
 	if err != nil {
 		return err
@@ -110,6 +117,9 @@ func Preflight(cfg *config.Config, library *config.Library, src *sources.Sources
 // configured service order, and invokes the C++ sidekick codec concurrently
 // across distinct (product_path, proto_path) targets.
 func Generate(ctx context.Context, cfg *config.Config, library *config.Library, src *sources.Sources) error {
+	if isDiscoveryProtoOnlyLibrary(library) {
+		return nil
+	}
 	artifactJobs, codeGenJobs, err := prepareJobs(cfg, library, src)
 	if err != nil {
 		return err

@@ -281,6 +281,17 @@ This document describes the schema for the librarian.yaml.
 | `method_comment_substitutions` | list of [CppCommentSubstitution](#cppcommentsubstitution-configuration) (optional) | Defines literal text replacements applied to generated method comments. |
 | `parameter_comment_substitutions` | list of [CppCommentSubstitution](#cppcommentsubstitution-configuration) (optional) | Defines literal text replacements applied to generated method parameter comments. |
 
+## CppDiscoveryProtos Configuration
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `document_path` | string | Is the workspace-relative path to the Discovery Document JSON file (for example, "generator/discovery/compute_public_google_rest_v1.json"). |
+| `document_url` | string | Is the source URL comment emitted in the generated .proto file header preamble (for example, "file:///workspace/generator/discovery/compute_public_google_rest_v1.json"). Defaults to DocumentPath if omitted. |
+| `output_path` | string | Is the root directory where generated .proto files are written. Defaults to Default.Cpp.DiscoveryProtoPath, or "protos" if unset. |
+| `export_output_path` | string | Is the optional root directory where C++ IWYU *_proto_export.h headers are written (for example, "."). When empty, export headers are not emitted. |
+| `copyright_year` | string | Overrides the copyright year emitted in generated .proto and *_proto_export.h headers. Defaults to the current UTC year. |
+| `operation_services` | list of string | Lists service names (such as "GlobalOperations", "RegionOperations", "ZoneOperations") that implement long-running operation polling rather than returning asynchronous LROs. |
+
 ## CppHTTPOperationService Configuration
 
 | Field | Type | Description |
@@ -317,6 +328,7 @@ This document describes the schema for the librarian.yaml.
 | `method_comment_substitutions` | list of [CppCommentSubstitution](#cppcommentsubstitution-configuration) (optional) | Defines library-level literal text replacements applied to generated method comments. |
 | `parameter_comment_substitutions` | list of [CppCommentSubstitution](#cppcommentsubstitution-configuration) (optional) | Defines library-level literal text replacements applied to generated method parameter comments. |
 | `acronyms` | list of string | Lists CamelCase tokens treated as single words when converting service names to snake_case file prefixes and environment variables (e.g., "BigQuery"). |
+| `discovery_protos` | [CppDiscoveryProtos](#cppdiscoveryprotos-configuration) (optional) | Configures Phase 1 synthesis of .proto definitions and optional C++ IWYU *_proto_export.h headers from a Google API Discovery Document. |
 | `http_operation_services` | list of [CppHTTPOperationService](#cpphttpoperationservice-configuration) (optional) | Configures polling and cancellation for custom HTTP long-running operation services referenced by google.cloud.operation_service. |
 | `pagination_overrides` | list of [CppPaginationOverride](#cpppaginationoverride-configuration) (optional) | Configures non-AIP-4233 pagination targets for RPCs using max_results and page_token / next_page_token. |
 | `services` | list of [CppService](#cppservice-configuration) (optional) | Lists the protobuf service targets generated for this library. |

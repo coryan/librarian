@@ -85,10 +85,25 @@ func fillCpp(lib *config.Library, d *config.Default) *config.Library {
 	if lib.Cpp.GenerateScaffold == nil {
 		lib.Cpp.GenerateScaffold = d.Cpp.GenerateScaffold
 	}
+	if !isEmptyCppDiscoveryProtos(lib.Cpp.DiscoveryProtos) && lib.Cpp.DiscoveryProtos.OutputPath == "" && d.Cpp.DiscoveryProtoPath != "" {
+		dpCopy := *lib.Cpp.DiscoveryProtos
+		dpCopy.OutputPath = d.Cpp.DiscoveryProtoPath
+		dpCopy.OperationServices = slices.Clone(lib.Cpp.DiscoveryProtos.OperationServices)
+		lib.Cpp.DiscoveryProtos = &dpCopy
+	}
 	lib.Cpp.ClassCommentSubstitutions = slices.Concat(d.Cpp.ClassCommentSubstitutions, lib.Cpp.ClassCommentSubstitutions)
 	lib.Cpp.MethodCommentSubstitutions = slices.Concat(d.Cpp.MethodCommentSubstitutions, lib.Cpp.MethodCommentSubstitutions)
 	lib.Cpp.ParameterCommentSubstitutions = slices.Concat(d.Cpp.ParameterCommentSubstitutions, lib.Cpp.ParameterCommentSubstitutions)
 	return lib
+}
+
+func isEmptyCppDiscoveryProtos(dp *config.CppDiscoveryProtos) bool {
+	return dp == nil || (dp.DocumentPath == "" &&
+		dp.DocumentURL == "" &&
+		dp.OutputPath == "" &&
+		dp.ExportOutputPath == "" &&
+		dp.CopyrightYear == "" &&
+		len(dp.OperationServices) == 0)
 }
 
 // fillPHP populates empty PHP-specific fields in lib from the provided default.
@@ -1006,6 +1021,7 @@ func mergeCpp(dst, src *config.CppLibrary) *config.CppLibrary {
 	if src.Acronyms != nil {
 		res.Acronyms = src.Acronyms
 	}
+	res.DiscoveryProtos = mergeCppDiscoveryProtos(res.DiscoveryProtos, src.DiscoveryProtos)
 	if src.HTTPOperationServices != nil {
 		res.HTTPOperationServices = src.HTTPOperationServices
 	}
@@ -1041,6 +1057,43 @@ func mergeCpp(dst, src *config.CppLibrary) *config.CppLibrary {
 			merged[i] = mergeCppService(base, svc)
 		}
 		res.Services = merged
+	}
+	return &res
+}
+
+func mergeCppDiscoveryProtos(dst, src *config.CppDiscoveryProtos) *config.CppDiscoveryProtos {
+	if src == nil {
+		if dst == nil {
+			return nil
+		}
+		res := *dst
+		res.OperationServices = slices.Clone(dst.OperationServices)
+		return &res
+	}
+	if dst == nil {
+		res := *src
+		res.OperationServices = slices.Clone(src.OperationServices)
+		return &res
+	}
+	res := *dst
+	res.OperationServices = slices.Clone(dst.OperationServices)
+	if src.DocumentPath != "" {
+		res.DocumentPath = src.DocumentPath
+	}
+	if src.DocumentURL != "" {
+		res.DocumentURL = src.DocumentURL
+	}
+	if src.OutputPath != "" {
+		res.OutputPath = src.OutputPath
+	}
+	if src.ExportOutputPath != "" {
+		res.ExportOutputPath = src.ExportOutputPath
+	}
+	if src.CopyrightYear != "" {
+		res.CopyrightYear = src.CopyrightYear
+	}
+	if src.OperationServices != nil {
+		res.OperationServices = slices.Clone(src.OperationServices)
 	}
 	return &res
 }
