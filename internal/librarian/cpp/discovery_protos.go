@@ -68,6 +68,21 @@ type discoveryDocIdentity struct {
 	Version string `json:"version"`
 }
 
+// ValidateDiscoveryProtoConfigs validates discovery_protos configuration,
+// relative path syntax, and workspace/symlink containment for every library in
+// libraries without reading Discovery documents or mutating files.
+func ValidateDiscoveryProtoConfigs(ctx context.Context, cfg *config.Config, libraries []*config.Library) error {
+	for _, library := range libraries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if _, err := resolveDiscoveryProtoConfig(cfg, library); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // PreflightDiscoveryProtos validates discovery_protos configuration across
 // libraries and checks that distinct Discovery documents do not collide on the
 // same (output_path, product, version) or (export_output_path, product, version)
@@ -250,6 +265,12 @@ func cleanupObsoleteCommonProtos(ctx context.Context, outputPath string, res *di
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if err := validateSinglePathSegment(res.ProductName); err != nil {
+		return fmt.Errorf("validating product name for internal common proto directory: %w", err)
+	}
+	if err := validateSinglePathSegment(res.Version); err != nil {
+		return fmt.Errorf("validating version for internal common proto directory: %w", err)
+	}
 
 	internalRelDir, err := validateRelativePath(path.Join("google/cloud", res.ProductName, res.Version, "internal"))
 	if err != nil {
@@ -303,6 +324,14 @@ func cleanupObsoleteCommonProtos(ctx context.Context, outputPath string, res *di
 		if err := os.Remove(fullPath); err != nil {
 			return fmt.Errorf("removing obsolete common proto %q: %w", fullPath, err)
 		}
+	}
+	return nil
+}
+
+func validateSinglePathSegment(seg string) error {
+	trimmed := strings.TrimSpace(seg)
+	if trimmed == "" || trimmed != seg || trimmed == "." || trimmed == ".." || strings.ContainsAny(trimmed, "/\\") {
+		return fmt.Errorf("%w: invalid path segment %q", ErrInvalidProductPath, seg)
 	}
 	return nil
 }

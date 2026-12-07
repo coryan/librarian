@@ -260,8 +260,12 @@ libraries:
           document_url: file:///workspace/docs/alpha-preview.json
 `)
 
-		if err := librarian.Run(t.Context(), "librarian", "generate", "--discovery-protos", "--all"); err == nil {
+		err := librarian.Run(t.Context(), "librarian", "generate", "--discovery-protos", "--all")
+		if err == nil {
 			t.Fatalf("expected conflict error when preview overrides discovery_protos options for same target, got nil")
+		}
+		if !strings.Contains(err.Error(), "conflict") {
+			t.Errorf("expected conflict error mentioning \"conflict\", got: %v", err)
 		}
 	})
 
@@ -290,8 +294,42 @@ libraries:
         copyright_year: "2026"
 `)
 
-		if err := librarian.Run(t.Context(), "librarian", "generate", "--discovery-protos", "--all"); err == nil {
+		err := librarian.Run(t.Context(), "librarian", "generate", "--discovery-protos", "--all")
+		if err == nil {
 			t.Fatalf("expected collision error for distinct documents targeting same (output_path, productName, version), got nil")
+		}
+		if !strings.Contains(err.Error(), "sharedprod") && !strings.Contains(err.Error(), "conflict") && !strings.Contains(err.Error(), "collid") {
+			t.Errorf("expected collision error mentioning shared target/conflict, got: %v", err)
+		}
+	})
+
+	t.Run("preview override with traversing output_path foo/../protos rejected", func(t *testing.T) {
+		ws := t.TempDir()
+		t.Chdir(ws)
+		t.Setenv("PATH", "")
+
+		writeFile(t, filepath.Join(ws, "docs/alpha.json"), minimalDiscoveryDoc("alpha", "items", "Item"))
+		writeFile(t, filepath.Join(ws, config.LibrarianYAML), `language: cpp
+libraries:
+  - name: alpha
+    output: google/cloud/alpha
+    cpp:
+      discovery_protos:
+        document_path: docs/alpha.json
+        output_path: protos
+        copyright_year: "2026"
+    preview:
+      cpp:
+        discovery_protos:
+          output_path: foo/../protos
+`)
+
+		err := librarian.Run(t.Context(), "librarian", "generate", "--discovery-protos", "--all")
+		if err == nil {
+			t.Fatalf("expected error rejecting preview output_path with '..' traversal even when cleaning to base path, got nil")
+		}
+		if !strings.Contains(err.Error(), "output_path") {
+			t.Errorf("expected error mentioning \"output_path\", got: %v", err)
 		}
 	})
 }
@@ -435,7 +473,8 @@ libraries:
         document_path: docs/compute.json
         copyright_year: "2026"
 `,
-			args: []string{"librarian", "generate", "--discovery-protos", "--all", "compute"},
+			args:       []string{"librarian", "generate", "--discovery-protos", "--all", "compute"},
+			wantErrSub: "--all",
 		},
 		{
 			name: "neither --all nor named library",
@@ -448,7 +487,8 @@ libraries:
         document_path: docs/compute.json
         copyright_year: "2026"
 `,
-			args: []string{"librarian", "generate", "--discovery-protos"},
+			args:       []string{"librarian", "generate", "--discovery-protos"},
+			wantErrSub: "--all",
 		},
 		{
 			name: "escaping document_path in generate",
@@ -582,7 +622,8 @@ libraries:
         output_path: linked_protos
         copyright_year: "2026"
 `,
-			args: []string{"librarian", "generate", "--discovery-protos", "compute"},
+			args:       []string{"librarian", "generate", "--discovery-protos", "compute"},
+			wantErrSub: "output_path",
 			setup: func(t *testing.T, ws string) {
 				outside := t.TempDir()
 				writeFile(t, filepath.Join(ws, "docs/compute.json"), minimalDiscoveryDoc("compute", "widgets", "Widget"))
@@ -608,7 +649,10 @@ libraries:
 			if err == nil {
 				t.Fatalf("expected error for %s, got nil", tc.name)
 			}
-			if tc.wantErrSub != "" && !strings.Contains(err.Error(), tc.wantErrSub) {
+			if tc.wantErrSub == "" {
+				t.Fatalf("test case %q must specify non-empty wantErrSub (got error: %v)", tc.name, err)
+			}
+			if !strings.Contains(err.Error(), tc.wantErrSub) {
 				t.Errorf("error %q does not contain %q", err.Error(), tc.wantErrSub)
 			}
 		})

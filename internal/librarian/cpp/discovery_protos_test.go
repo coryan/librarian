@@ -25,6 +25,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/googleapis/librarian/internal/config"
+	"github.com/googleapis/librarian/internal/sidekick/discoveryproto"
 )
 
 const testDiscoveryJSON = `{
@@ -565,4 +566,31 @@ func TestPreflightDiscoveryProtos(t *testing.T) {
 			t.Fatal("PreflightDiscoveryProtos() = nil, want JSON parse error")
 		}
 	})
+}
+
+func TestCleanupObsoleteCommonProtos_InvalidResultSegments(t *testing.T) {
+	workspace := t.TempDir()
+	t.Chdir(workspace)
+
+	for _, test := range []struct {
+		name        string
+		productName string
+		version     string
+	}{
+		{name: "traversal product name", productName: "../evil", version: "v1"},
+		{name: "nested slash product name", productName: "a/b", version: "v1"},
+		{name: "backslash product name", productName: `a\b`, version: "v1"},
+		{name: "dotdot version", productName: "compute", version: ".."},
+		{name: "embedded traversal version", productName: "compute", version: "a/../v1"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := cleanupObsoleteCommonProtos(t.Context(), "protos", &discoveryproto.Result{
+				ProductName: test.productName,
+				Version:     test.version,
+			})
+			if !errors.Is(err, ErrInvalidProductPath) {
+				t.Errorf("cleanupObsoleteCommonProtos() error = %v, want %v", err, ErrInvalidProductPath)
+			}
+		})
+	}
 }

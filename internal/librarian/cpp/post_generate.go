@@ -89,7 +89,7 @@ func UpdateFeatureLists(ctx context.Context, repoPath string, cfg *config.Config
 func expectedInstallDirectories(cfg *config.Config) ([]string, error) {
 	dirs := []string{".", "./lib64", "./lib64/cmake"}
 	for _, lib := range cfg.Libraries {
-		if lib == nil || lib.Cpp == nil || lib.Cpp.OmitInstallDirectories {
+		if lib == nil || lib.Cpp == nil || lib.Cpp.OmitInstallDirectories || isDiscoveryProtoOnlyLibrary(lib) {
 			continue
 		}
 		for _, svc := range lib.Cpp.Services {
@@ -197,7 +197,7 @@ func collectFeatureCandidates(cfg *config.Config) ([]featureCandidate, error) {
 	}
 	var candidates []featureCandidate
 	for _, lib := range cfg.Libraries {
-		if lib == nil || lib.Cpp == nil || lib.Cpp.OmitInstallDirectories {
+		if lib == nil || lib.Cpp == nil || lib.Cpp.OmitInstallDirectories || isDiscoveryProtoOnlyLibrary(lib) {
 			continue
 		}
 		if !effectiveGenerateScaffold(cfg, lib) {

@@ -1048,11 +1048,199 @@ func TestGenerate_DiscoveryProtos_Conflicts(t *testing.T) {
 			if !errors.Is(err, cpp.ErrDiscoveryProtoConflict) {
 				t.Fatalf("Run() error = %v, want %v", err, cpp.ErrDiscoveryProtoConflict)
 			}
+			if test.name == "same target tuple with conflicting options fails fast" &&
+				!strings.Contains(err.Error(), `"alpha (preview)"`) {
+				t.Errorf("expected preview label in conflict error, got %q", err.Error())
+			}
 			// Verify fail-fast: nothing was written to disk before conflict detection.
 			for _, dir := range []string{"protos", "protos_a", "protos_b", "google"} {
 				if _, statErr := os.Stat(dir); !errors.Is(statErr, fs.ErrNotExist) {
 					t.Errorf("conflict failed too late: directory %q was created (err=%v)", dir, statErr)
 				}
+			}
+		})
+	}
+}
+
+func TestGenerate_DiscoveryProtos_RejectsTraversalBeforeDeduplication(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		libraries []*config.Library
+	}{
+		{
+			name: "preview output_path collapsing via ..",
+			libraries: []*config.Library{
+				{
+					Name: "alpha",
+					Cpp: &config.CppLibrary{
+						DiscoveryProtos: &config.CppDiscoveryProtos{
+							DocumentPath:     "docs/compute.json",
+							OutputPath:       "protos",
+							ExportOutputPath: ".",
+							CopyrightYear:    "2026",
+						},
+					},
+					Preview: &config.Library{
+						Cpp: &config.CppLibrary{
+							DiscoveryProtos: &config.CppDiscoveryProtos{
+								OutputPath: "foo/../protos",
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "preview document_path collapsing via ..",
+			libraries: []*config.Library{
+				{
+					Name: "alpha",
+					Cpp: &config.CppLibrary{
+						DiscoveryProtos: &config.CppDiscoveryProtos{
+							DocumentPath:     "docs/compute.json",
+							OutputPath:       "protos",
+							ExportOutputPath: ".",
+							CopyrightYear:    "2026",
+						},
+					},
+					Preview: &config.Library{
+						Cpp: &config.CppLibrary{
+							DiscoveryProtos: &config.CppDiscoveryProtos{
+								DocumentPath: "sub/../docs/compute.json",
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "preview export_output_path collapsing via ..",
+			libraries: []*config.Library{
+				{
+					Name: "alpha",
+					Cpp: &config.CppLibrary{
+						DiscoveryProtos: &config.CppDiscoveryProtos{
+							DocumentPath:     "docs/compute.json",
+							OutputPath:       "protos",
+							ExportOutputPath: ".",
+							CopyrightYear:    "2026",
+						},
+					},
+					Preview: &config.Library{
+						Cpp: &config.CppLibrary{
+							DiscoveryProtos: &config.CppDiscoveryProtos{
+								ExportOutputPath: "sub/..",
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "secondary library output_path collapsing via ..",
+			libraries: []*config.Library{
+				{
+					Name: "alpha",
+					Cpp: &config.CppLibrary{
+						DiscoveryProtos: &config.CppDiscoveryProtos{
+							DocumentPath:     "docs/compute.json",
+							OutputPath:       "protos",
+							ExportOutputPath: ".",
+							CopyrightYear:    "2026",
+						},
+					},
+				},
+				{
+					Name: "beta",
+					Cpp: &config.CppLibrary{
+						DiscoveryProtos: &config.CppDiscoveryProtos{
+							DocumentPath:     "docs/compute.json",
+							OutputPath:       "foo/../protos",
+							ExportOutputPath: ".",
+							CopyrightYear:    "2026",
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "secondary library document_path collapsing via ..",
+			libraries: []*config.Library{
+				{
+					Name: "alpha",
+					Cpp: &config.CppLibrary{
+						DiscoveryProtos: &config.CppDiscoveryProtos{
+							DocumentPath:  "docs/compute.json",
+							OutputPath:    "protos",
+							CopyrightYear: "2026",
+						},
+					},
+				},
+				{
+					Name: "beta",
+					Cpp: &config.CppLibrary{
+						DiscoveryProtos: &config.CppDiscoveryProtos{
+							DocumentPath:  "sub/../docs/compute.json",
+							OutputPath:    "protos",
+							CopyrightYear: "2026",
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "secondary library export_output_path collapsing via ..",
+			libraries: []*config.Library{
+				{
+					Name: "alpha",
+					Cpp: &config.CppLibrary{
+						DiscoveryProtos: &config.CppDiscoveryProtos{
+							DocumentPath:     "docs/compute.json",
+							OutputPath:       "protos",
+							ExportOutputPath: ".",
+							CopyrightYear:    "2026",
+						},
+					},
+				},
+				{
+					Name: "beta",
+					Cpp: &config.CppLibrary{
+						DiscoveryProtos: &config.CppDiscoveryProtos{
+							DocumentPath:     "docs/compute.json",
+							OutputPath:       "protos",
+							ExportOutputPath: "sub/..",
+							CopyrightYear:    "2026",
+						},
+					},
+				},
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tempDir := t.TempDir()
+			t.Chdir(tempDir)
+			t.Setenv("PATH", "")
+
+			if err := os.MkdirAll("docs", 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile("docs/compute.json", []byte(makeSampleDiscoveryJSON("compute")), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cfg := &config.Config{
+				Language:  config.LanguageCpp,
+				Libraries: test.libraries,
+			}
+			if err := yaml.Write(filepath.Join(tempDir, config.LibrarianYAML), cfg); err != nil {
+				t.Fatal(err)
+			}
+
+			err := Run(t.Context(), "librarian", "generate", "--discovery-protos", "--all")
+			if !errors.Is(err, cpp.ErrInvalidProductPath) {
+				t.Fatalf("Run() error = %v, want %v", err, cpp.ErrInvalidProductPath)
+			}
+			if _, statErr := os.Stat("protos"); !errors.Is(statErr, fs.ErrNotExist) {
+				t.Errorf("invalid traversal path was not caught before generation (protos stat err = %v)", statErr)
 			}
 		})
 	}

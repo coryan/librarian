@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -187,7 +188,13 @@ type discoveryProtoTargetOptions struct {
 	operationServices []string
 }
 
+type discoveryProtoCandidate struct {
+	label   string
+	library *config.Library
+}
+
 type plannedDiscoveryTarget struct {
+	label   string
 	library *config.Library
 	key     discoveryProtoTargetKey
 	opts    discoveryProtoTargetOptions
@@ -201,7 +208,7 @@ func runGenerateDiscoveryProtos(ctx context.Context, cfg *config.Config, all boo
 	isPreview := isPreviewName(libraryName)
 	baseName := trimPreviewName(libraryName)
 
-	var candidates []*config.Library
+	var candidates []discoveryProtoCandidate
 	for _, lib := range cfg.Libraries {
 		if !all && isPreview && lib.Name == baseName && lib.Preview == nil {
 			return fmt.Errorf("%w: %q", errNoPreviewVariant, baseName)
@@ -218,7 +225,7 @@ func runGenerateDiscoveryProtos(ctx context.Context, cfg *config.Config, all boo
 			if prepared.Cpp == nil || prepared.Cpp.DiscoveryProtos == nil {
 				return fmt.Errorf("%w: library %q", cpp.ErrMissingDiscoveryProtos, libraryName)
 			}
-			candidates = append(candidates, prepared)
+			candidates = append(candidates, discoveryProtoCandidate{label: libraryName, library: prepared})
 			continue
 		}
 
@@ -231,12 +238,12 @@ func runGenerateDiscoveryProtos(ctx context.Context, cfg *config.Config, all boo
 			if prepared.Cpp == nil || prepared.Cpp.DiscoveryProtos == nil {
 				return fmt.Errorf("%w: library %q", cpp.ErrMissingDiscoveryProtos, libraryName)
 			}
-			candidates = append(candidates, prepared)
+			candidates = append(candidates, discoveryProtoCandidate{label: lib.Name, library: prepared})
 			continue
 		}
 
 		if prepared.Cpp != nil && !isEmptyCppDiscoveryProtos(prepared.Cpp.DiscoveryProtos) {
-			candidates = append(candidates, prepared)
+			candidates = append(candidates, discoveryProtoCandidate{label: lib.Name, library: prepared})
 		}
 		if lib.Preview != nil && !lib.Preview.SkipGenerate {
 			preview := resolvePreview(lib, cfg.Language)
@@ -245,7 +252,11 @@ func runGenerateDiscoveryProtos(ctx context.Context, cfg *config.Config, all boo
 				return err
 			}
 			if preparedPreview.Cpp != nil && !isEmptyCppDiscoveryProtos(preparedPreview.Cpp.DiscoveryProtos) {
-				candidates = append(candidates, preparedPreview)
+				previewLabel := lib.Name + " (preview)"
+				if lib.Preview.Name != "" {
+					previewLabel = lib.Preview.Name
+				}
+				candidates = append(candidates, discoveryProtoCandidate{label: previewLabel, library: preparedPreview})
 			}
 		}
 	}
@@ -259,6 +270,17 @@ func runGenerateDiscoveryProtos(ctx context.Context, cfg *config.Config, all boo
 			}
 		}
 		return fmt.Errorf("%w: %q", ErrLibraryNotFound, libraryName)
+	}
+
+	// Validate every candidate's discovery_protos paths and workspace containment
+	// BEFORE deduplicating targets so illegal traversal or symlinked paths on
+	// preview variants or secondary libraries cannot be silently dropped.
+	candidateLibs := make([]*config.Library, len(candidates))
+	for i, c := range candidates {
+		candidateLibs[i] = c.library
+	}
+	if err := cpp.ValidateDiscoveryProtoConfigs(ctx, cfg, candidateLibs); err != nil {
+		return err
 	}
 
 	planned, err := planDiscoveryProtoTargets(cfg, candidates)
@@ -284,7 +306,7 @@ func runGenerateDiscoveryProtos(ctx context.Context, cfg *config.Config, all boo
 	for _, item := range planned {
 		res, err := cpp.GenerateDiscoveryProtos(ctx, cfg, item.library)
 		if err != nil {
-			return fmt.Errorf("generate discovery protos for library %q (%s): %w", item.library.Name, cfg.Language, err)
+			return fmt.Errorf("generate discovery protos for library %q (%s): %w", item.label, cfg.Language, err)
 		}
 		outKey := emittedProductKey{
 			root:        item.key.outputPath,
@@ -293,7 +315,7 @@ func runGenerateDiscoveryProtos(ctx context.Context, cfg *config.Config, all boo
 		}
 		if prev, exists := emittedOutputs[outKey]; exists && prev.key.documentPath != item.key.documentPath {
 			return fmt.Errorf("%w: libraries %q (%q) and %q (%q) both emitted %s/%s into output_path %q",
-				cpp.ErrDiscoveryProtoConflict, prev.library.Name, prev.key.documentPath, item.library.Name, item.key.documentPath,
+				cpp.ErrDiscoveryProtoConflict, prev.label, prev.key.documentPath, item.label, item.key.documentPath,
 				res.ProductName, res.Version, item.key.outputPath)
 		}
 		emittedOutputs[outKey] = item
@@ -306,7 +328,7 @@ func runGenerateDiscoveryProtos(ctx context.Context, cfg *config.Config, all boo
 			}
 			if prev, exists := emittedExports[expKey]; exists && prev.key.documentPath != item.key.documentPath {
 				return fmt.Errorf("%w: libraries %q (%q) and %q (%q) both emitted %s/%s export headers into export_output_path %q",
-					cpp.ErrDiscoveryProtoConflict, prev.library.Name, prev.key.documentPath, item.library.Name, item.key.documentPath,
+					cpp.ErrDiscoveryProtoConflict, prev.label, prev.key.documentPath, item.label, item.key.documentPath,
 					res.ProductName, res.Version, item.key.exportOutputPath)
 			}
 			emittedExports[expKey] = item
@@ -315,10 +337,11 @@ func runGenerateDiscoveryProtos(ctx context.Context, cfg *config.Config, all boo
 	return nil
 }
 
-func planDiscoveryProtoTargets(cfg *config.Config, candidates []*config.Library) ([]plannedDiscoveryTarget, error) {
+func planDiscoveryProtoTargets(cfg *config.Config, candidates []discoveryProtoCandidate) ([]plannedDiscoveryTarget, error) {
 	seen := make(map[discoveryProtoTargetKey]plannedDiscoveryTarget, len(candidates))
 	planned := make([]plannedDiscoveryTarget, 0, len(candidates))
-	for _, lib := range candidates {
+	for _, c := range candidates {
+		lib := c.library
 		dp := lib.Cpp.DiscoveryProtos
 		docPath := cleanNonEmptyPath(dp.DocumentPath)
 		outputPath := dp.OutputPath
@@ -337,6 +360,7 @@ func planDiscoveryProtoTargets(cfg *config.Config, candidates []*config.Library)
 		}
 
 		entry := plannedDiscoveryTarget{
+			label:   c.label,
 			library: lib,
 			key: discoveryProtoTargetKey{
 				documentPath:     docPath,
@@ -356,7 +380,7 @@ func planDiscoveryProtoTargets(cfg *config.Config, candidates []*config.Library)
 				continue
 			}
 			return nil, fmt.Errorf("%w: libraries %q and %q target (%q, %q, %q) with conflicting options",
-				cpp.ErrDiscoveryProtoConflict, prev.library.Name, lib.Name,
+				cpp.ErrDiscoveryProtoConflict, prev.label, c.label,
 				entry.key.documentPath, entry.key.outputPath, entry.key.exportOutputPath)
 		}
 		seen[entry.key] = entry
@@ -370,7 +394,7 @@ func cleanNonEmptyPath(p string) string {
 	if trimmed == "" {
 		return ""
 	}
-	return filepath.Clean(trimmed)
+	return path.Clean(filepath.ToSlash(trimmed))
 }
 
 // cleanLibraries iterates over all the given libraries sequentially,
