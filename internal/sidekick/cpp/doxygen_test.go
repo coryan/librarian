@@ -261,20 +261,13 @@ func TestFormatParameterComment(t *testing.T) {
 }
 
 func TestResolveMethodReturn(t *testing.T) {
-	emptyMsg := api.NewTestMessage("Empty").WithPackage("google.protobuf").
-		WithSourceFile("google/protobuf/empty.proto").WithSourceLine(51)
-	lroOpMsg := api.NewTestMessage("Operation").WithPackage("google.longrunning").
-		WithSourceFile("google/longrunning/operations.proto").WithSourceLine(128)
-	computeOpMsg := api.NewTestMessage("Operation").WithPackage("google.cloud.cpp.compute.v1").
-		WithSourceFile("google/cloud/compute/v1/internal/common_016.proto").WithSourceLine(100)
-	reqMsg := api.NewTestMessage("Request").WithPackage("test.v1").
-		WithSourceFile("test/v1/common.proto").WithSourceLine(9)
-	respMsg := api.NewTestMessage("Response").WithPackage("test.v1").
-		WithSourceFile("test/v1/common.proto").WithSourceLine(11)
-	metaMsg := api.NewTestMessage("Metadata").WithPackage("test.v1").
-		WithSourceFile("test/v1/common.proto").WithSourceLine(13)
-	itemMsg := api.NewTestMessage("Item").WithPackage("test.v1").
-		WithSourceFile("test/v1/service.proto").WithSourceLine(20)
+	emptyMsg := api.NewTestMessage("Empty").WithPackage("google.protobuf")
+	lroOpMsg := api.NewTestMessage("Operation").WithPackage("google.longrunning")
+	computeOpMsg := api.NewTestMessage("Operation").WithPackage("google.cloud.cpp.compute.v1")
+	reqMsg := api.NewTestMessage("Request").WithPackage("test.v1")
+	respMsg := api.NewTestMessage("Response").WithPackage("test.v1")
+	metaMsg := api.NewTestMessage("Metadata").WithPackage("test.v1")
+	itemMsg := api.NewTestMessage("Item").WithPackage("test.v1")
 
 	listReq := api.NewTestMessage("ListItemsRequest").WithPackage("test.v1").WithFields(
 		api.NewTestField("page_size").WithType(api.TypezInt32),
@@ -308,6 +301,10 @@ func TestResolveMethodReturn(t *testing.T) {
 		nil,
 		[]*api.Service{svc},
 	).
+		WithSourceLocation("google.protobuf.Empty", "google/protobuf/empty.proto", 51).
+		WithSourceLocation("google.longrunning.Operation", "google/longrunning/operations.proto", 128).
+		WithSourceLocation("google.cloud.cpp.compute.v1.Operation", "google/cloud/compute/v1/internal/common_016.proto", 100).
+		WithSourceLocation("test.v1.Request", "test/v1/common.proto", 9).
 		WithSourceLocation("test.v1.Response", "test/v1/common.proto", 11).
 		WithSourceLocation("test.v1.Metadata", "test/v1/common.proto", 13).
 		WithSourceLocation("test.v1.Item", "test/v1/service.proto", 20)

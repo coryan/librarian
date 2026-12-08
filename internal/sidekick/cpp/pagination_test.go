@@ -25,15 +25,12 @@ import (
 )
 
 func TestDeterminePagination(t *testing.T) {
-	itemMsg := api.NewTestMessage("Bar").WithPackage("test.v1").
-		WithSourceFile("test/v1/service.proto").WithSourceLine(12)
+	itemMsg := api.NewTestMessage("Bar").WithPackage("test.v1")
 	secondMsg := api.NewTestMessage("Baz").WithPackage("test.v1")
 	uint32Val := api.NewTestMessage("UInt32Value").WithPackage("google.protobuf")
 	int32Val := api.NewTestMessage("Int32Value").WithPackage("google.protobuf")
-	bqJob := api.NewTestMessage("ListFormatJob").WithPackage("google.cloud.bigquery.v2").
-		WithSourceFile("google/cloud/bigquery/v2/job.proto").WithSourceLine(50)
-	bqStruct := api.NewTestMessage("Struct").WithPackage("google.protobuf").
-		WithSourceFile("google/protobuf/struct.proto").WithSourceLine(51)
+	bqJob := api.NewTestMessage("ListFormatJob").WithPackage("google.cloud.bigquery.v2")
+	bqStruct := api.NewTestMessage("Struct").WithPackage("google.protobuf")
 
 	aipReq := api.NewTestMessage("ListBarsRequest").WithPackage("test.v1").WithFields(
 		api.NewTestField("page_size").WithType(api.TypezInt32),

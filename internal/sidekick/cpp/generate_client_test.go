@@ -264,13 +264,9 @@ func TestGenerate_ClientAndSamplesVariants(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			reqMsg := api.NewTestMessage("InsertDiskRequest").
-				WithPackage("google.cloud.cpp.compute.disks.v1").
-				WithSourceFile("google/cloud/compute/disks/v1/disks.proto").
-				WithSourceLine(12)
+				WithPackage("google.cloud.cpp.compute.disks.v1")
 			opMsg := api.NewTestMessage("Operation").
-				WithPackage("google.cloud.cpp.compute.v1").
-				WithSourceFile("google/cloud/compute/v1/operation.proto").
-				WithSourceLine(20)
+				WithPackage("google.cloud.cpp.compute.v1")
 			method := api.NewTestMethod("InsertDisk").
 				WithInput(reqMsg).
 				WithOutput(opMsg).
@@ -313,25 +309,15 @@ func TestGenerate_ClientAndSamplesVariants(t *testing.T) {
 
 func buildClientTestModel() *api.API {
 	emptyMsg := api.NewTestMessage("Empty").
-		WithPackage("google.protobuf").
-		WithSourceFile("google/protobuf/empty.proto").
-		WithSourceLine(51)
+		WithPackage("google.protobuf")
 	durationMsg := api.NewTestMessage("Duration").
-		WithPackage("google.protobuf").
-		WithSourceFile("google/protobuf/duration.proto").
-		WithSourceLine(99)
+		WithPackage("google.protobuf")
 	lroOpMsg := api.NewTestMessage("Operation").
-		WithPackage("google.longrunning").
-		WithSourceFile("google/longrunning/operations.proto").
-		WithSourceLine(121)
+		WithPackage("google.longrunning")
 	policyMsg := api.NewTestMessage("Policy").
-		WithPackage("google.iam.v1").
-		WithSourceFile("google/iam/v1/policy.proto").
-		WithSourceLine(102)
+		WithPackage("google.iam.v1")
 	getIamReq := api.NewTestMessage("GetIamPolicyRequest").
 		WithPackage("google.iam.v1").
-		WithSourceFile("google/iam/v1/iam_policy.proto").
-		WithSourceLine(123).
 		WithFields(
 			api.NewTestField("resource").
 				WithType(api.TypezString).
@@ -339,8 +325,6 @@ func buildClientTestModel() *api.API {
 		)
 	setIamReq := api.NewTestMessage("SetIamPolicyRequest").
 		WithPackage("google.iam.v1").
-		WithSourceFile("google/iam/v1/iam_policy.proto").
-		WithSourceLine(100).
 		WithFields(
 			api.NewTestField("resource").
 				WithType(api.TypezString).
@@ -357,18 +341,12 @@ func buildClientTestModel() *api.API {
 		Build()
 
 	widgetMsg := api.NewTestMessage("Widget").
-		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto").
-		WithSourceLine(10)
+		WithPackage("google.cloud.widget.v1")
 	metaMsg := api.NewTestMessage("WidgetMetadata").
-		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto").
-		WithSourceLine(20)
+		WithPackage("google.cloud.widget.v1")
 
 	createReq := api.NewTestMessage("CreateWidgetRequest").
 		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto").
-		WithSourceLine(30).
 		WithFields(
 			api.NewTestField("parent").
 				WithType(api.TypezString).
@@ -396,8 +374,6 @@ func buildClientTestModel() *api.API {
 		)
 	deleteReq := api.NewTestMessage("DeleteWidgetRequest").
 		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto").
-		WithSourceLine(60).
 		WithFields(
 			api.NewTestField("name").
 				WithType(api.TypezString).
@@ -405,8 +381,6 @@ func buildClientTestModel() *api.API {
 		)
 	listReq := api.NewTestMessage("ListWidgetsRequest").
 		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto").
-		WithSourceLine(70).
 		WithFields(
 			api.NewTestField("parent").WithType(api.TypezString).WithRawDocumentation(" Parent.\n"),
 			api.NewTestField("page_size").WithType(api.TypezInt32),
@@ -414,24 +388,18 @@ func buildClientTestModel() *api.API {
 		)
 	listResp := api.NewTestMessage("ListWidgetsResponse").
 		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto").
-		WithSourceLine(80).
 		WithFields(
 			api.NewTestField("widgets").WithMessageType(widgetMsg).WithRepeated().WithNumber(1),
 			api.NewTestField("next_page_token").WithType(api.TypezString).WithNumber(2),
 		)
 	listNamesResp := api.NewTestMessage("ListNamesResponse").
 		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto").
-		WithSourceLine(90).
 		WithFields(
 			api.NewTestField("names").WithType(api.TypezString).WithRepeated().WithNumber(1),
 			api.NewTestField("next_page_token").WithType(api.TypezString).WithNumber(2),
 		)
 	streamReq := api.NewTestMessage("StreamRequest").
 		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto").
-		WithSourceLine(100).
 		WithFields(
 			api.NewTestField("stream").WithType(api.TypezString).WithRawDocumentation(" Stream name.\n"),
 		)
@@ -505,11 +473,16 @@ func buildClientTestModel() *api.API {
 		nil,
 		[]*api.Service{svc},
 	)
+	model.WithSourceLocation("google.protobuf.Empty", "google/protobuf/empty.proto", 51)
+	model.WithSourceLocation("google.protobuf.Duration", "google/protobuf/duration.proto", 99)
+	model.WithSourceLocation("google.longrunning.Operation", "google/longrunning/operations.proto", 121)
 	model.WithSourceLocation("google.cloud.widget.v1.Widget", "google/cloud/widget/v1/widget.proto", 10)
 	model.WithSourceLocation("google.cloud.widget.v1.WidgetMetadata", "google/cloud/widget/v1/widget.proto", 20)
 	model.WithSourceLocation("google.cloud.widget.v1.CreateWidgetRequest", "google/cloud/widget/v1/widget.proto", 30)
 	model.WithSourceLocation("google.cloud.widget.v1.DeleteWidgetRequest", "google/cloud/widget/v1/widget.proto", 60)
 	model.WithSourceLocation("google.cloud.widget.v1.ListWidgetsRequest", "google/cloud/widget/v1/widget.proto", 70)
+	model.WithSourceLocation("google.cloud.widget.v1.ListWidgetsResponse", "google/cloud/widget/v1/widget.proto", 80)
+	model.WithSourceLocation("google.cloud.widget.v1.ListNamesResponse", "google/cloud/widget/v1/widget.proto", 90)
 	model.WithSourceLocation("google.cloud.widget.v1.StreamRequest", "google/cloud/widget/v1/widget.proto", 100)
 	model.WithSourceLocation("google.iam.v1.Policy", "google/iam/v1/policy.proto", 102)
 	model.WithSourceLocation("google.iam.v1.GetIamPolicyRequest", "google/iam/v1/iam_policy.proto", 123)

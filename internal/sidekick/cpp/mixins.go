@@ -152,7 +152,7 @@ func mixinHeaderPaths(mixinMethods []*api.Method, grpc bool) []string {
 		if !ok {
 			continue
 		}
-		protoPath := m.SourceFile()
+		protoPath := m.SourceLocation().File
 		if protoPath == "" {
 			protoPath = spec.protoPath
 		}

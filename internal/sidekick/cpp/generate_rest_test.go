@@ -255,14 +255,11 @@ func TestGenerateRestTransport_ComputeHTTPLROAndMapPagination(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			opMsg := api.NewTestMessage("Operation").
-				WithPackage("google.cloud.cpp.compute.v1").
-				WithSourceFile("google/cloud/compute/v1/internal/common.proto")
+				WithPackage("google.cloud.cpp.compute.v1")
 			diskMsg := api.NewTestMessage("Disk").
-				WithPackage("google.cloud.cpp.compute.v1").
-				WithSourceFile("google/cloud/compute/v1/internal/common.proto")
+				WithPackage("google.cloud.cpp.compute.v1")
 			scopedListMsg := api.NewTestMessage("DisksScopedList").
-				WithPackage("google.cloud.cpp.compute.v1").
-				WithSourceFile("google/cloud/compute/v1/internal/common.proto")
+				WithPackage("google.cloud.cpp.compute.v1")
 			itemsMap := api.NewMapBuilder().
 				WithID(".google.cloud.cpp.compute.v1.DiskAggregatedList.ItemsEntry").
 				WithKey(api.NewTestField("key").WithType(api.TypezString)).
@@ -271,7 +268,6 @@ func TestGenerateRestTransport_ComputeHTTPLROAndMapPagination(t *testing.T) {
 
 			insertReq := api.NewTestMessage("InsertDiskRequest").
 				WithPackage("google.cloud.cpp.compute.disks.v1").
-				WithSourceFile("google/cloud/compute/disks/v1/disks.proto").
 				WithFields(
 					api.NewTestField("project").WithType(api.TypezString),
 					api.NewTestField("zone").WithType(api.TypezString),
@@ -281,7 +277,6 @@ func TestGenerateRestTransport_ComputeHTTPLROAndMapPagination(t *testing.T) {
 				)
 			aggReq := api.NewTestMessage("AggregatedListDisksRequest").
 				WithPackage("google.cloud.cpp.compute.disks.v1").
-				WithSourceFile("google/cloud/compute/disks/v1/disks.proto").
 				WithFields(
 					api.NewTestField("project").WithType(api.TypezString),
 					api.NewTestField("max_results").WithType(api.TypezUint32),
@@ -289,7 +284,6 @@ func TestGenerateRestTransport_ComputeHTTPLROAndMapPagination(t *testing.T) {
 				)
 			aggResp := api.NewTestMessage("DiskAggregatedList").
 				WithPackage("google.cloud.cpp.compute.disks.v1").
-				WithSourceFile("google/cloud/compute/disks/v1/disks.proto").
 				WithFields(
 					api.NewTestField("items").WithMapType(itemsMap).WithNumber(1),
 					api.NewTestField("next_page_token").WithType(api.TypezString).WithNumber(2),
@@ -314,7 +308,6 @@ func TestGenerateRestTransport_ComputeHTTPLROAndMapPagination(t *testing.T) {
 
 			svc := api.NewTestService("Disks").
 				WithPackage("google.cloud.cpp.compute.disks.v1").
-				WithSourceFile("google/cloud/compute/disks/v1/disks.proto").
 				WithDefaultHost("compute.googleapis.com").
 				WithMethods(insertMethod, aggMethod)
 
@@ -322,7 +315,14 @@ func TestGenerateRestTransport_ComputeHTTPLROAndMapPagination(t *testing.T) {
 				[]*api.Message{opMsg, diskMsg, scopedListMsg, insertReq, aggReq, aggResp},
 				nil,
 				[]*api.Service{svc},
-			)
+			).
+				WithSourceLocation("google.cloud.cpp.compute.v1.Operation", "google/cloud/compute/v1/internal/common.proto", 1).
+				WithSourceLocation("google.cloud.cpp.compute.v1.Disk", "google/cloud/compute/v1/internal/common.proto", 1).
+				WithSourceLocation("google.cloud.cpp.compute.v1.DisksScopedList", "google/cloud/compute/v1/internal/common.proto", 1).
+				WithSourceLocation("google.cloud.cpp.compute.disks.v1.InsertDiskRequest", "google/cloud/compute/disks/v1/disks.proto", 1).
+				WithSourceLocation("google.cloud.cpp.compute.disks.v1.AggregatedListDisksRequest", "google/cloud/compute/disks/v1/disks.proto", 1).
+				WithSourceLocation("google.cloud.cpp.compute.disks.v1.DiskAggregatedList", "google/cloud/compute/disks/v1/disks.proto", 1).
+				WithSourceLocation("google.cloud.cpp.compute.disks.v1.Disks", "google/cloud/compute/disks/v1/disks.proto", 1)
 			outDir := t.TempDir()
 			grpcDisabled := false
 			svcCfg := &config.CppService{
@@ -538,26 +538,20 @@ func TestGenerateRestTransport_EndpointLocationStyles(t *testing.T) {
 
 func buildRestTestModel() *api.API {
 	emptyMsg := api.NewTestMessage("Empty").
-		WithPackage("google.protobuf").
-		WithSourceFile("google/protobuf/empty.proto")
+		WithPackage("google.protobuf")
 	boolValMsg := api.NewTestMessage("BoolValue").
 		WithPackage("google.protobuf").
-		WithSourceFile("google/protobuf/wrappers.proto").
 		WithFields(api.NewTestField("value").WithType(api.TypezBool))
 	int32ValMsg := api.NewTestMessage("Int32Value").
 		WithPackage("google.protobuf").
-		WithSourceFile("google/protobuf/wrappers.proto").
 		WithFields(api.NewTestField("value").WithType(api.TypezInt32))
 	stringValMsg := api.NewTestMessage("StringValue").
 		WithPackage("google.protobuf").
-		WithSourceFile("google/protobuf/wrappers.proto").
 		WithFields(api.NewTestField("value").WithType(api.TypezString))
 	lroOpMsg := api.NewTestMessage("Operation").
-		WithPackage("google.longrunning").
-		WithSourceFile("google/longrunning/operations.proto")
+		WithPackage("google.longrunning")
 	listOpsReq := api.NewTestMessage("ListOperationsRequest").
 		WithPackage("google.longrunning").
-		WithSourceFile("google/longrunning/operations.proto").
 		WithFields(
 			api.NewTestField("name").WithType(api.TypezString),
 			api.NewTestField("filter").WithType(api.TypezString),
@@ -567,7 +561,6 @@ func buildRestTestModel() *api.API {
 		)
 	listOpsResp := api.NewTestMessage("ListOperationsResponse").
 		WithPackage("google.longrunning").
-		WithSourceFile("google/longrunning/operations.proto").
 		WithFields(
 			api.NewTestField("operations").WithMessageType(lroOpMsg).WithRepeated().WithNumber(1),
 			api.NewTestField("next_page_token").WithType(api.TypezString).WithNumber(2),
@@ -575,15 +568,12 @@ func buildRestTestModel() *api.API {
 
 	widgetMsg := api.NewTestMessage("Widget").
 		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto").
 		WithFields(api.NewTestField("name").WithType(api.TypezString))
 	metaMsg := api.NewTestMessage("WidgetMetadata").
-		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto")
+		WithPackage("google.cloud.widget.v1")
 
 	getReq := api.NewTestMessage("GetWidgetRequest").
 		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto").
 		WithFields(
 			api.NewTestField("name").WithType(api.TypezString),
 			api.NewTestField("filter").WithType(api.TypezString),
@@ -595,7 +585,6 @@ func buildRestTestModel() *api.API {
 		)
 	createReq := api.NewTestMessage("CreateWidgetRequest").
 		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto").
 		WithFields(
 			api.NewTestField("parent").WithType(api.TypezString),
 			api.NewTestField("widget_id").WithType(api.TypezString),
@@ -603,25 +592,21 @@ func buildRestTestModel() *api.API {
 		)
 	updateReq := api.NewTestMessage("UpdateWidgetRequest").
 		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto").
 		WithFields(
 			api.NewTestField("widget").WithMessageType(widgetMsg),
 		)
 	resetReq := api.NewTestMessage("ResetWidgetRequest").
 		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto").
 		WithFields(
 			api.NewTestField("name").WithType(api.TypezString),
 		)
 	deleteReq := api.NewTestMessage("DeleteWidgetRequest").
 		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto").
 		WithFields(
 			api.NewTestField("name").WithType(api.TypezString),
 		)
 	listReq := api.NewTestMessage("ListWidgetsRequest").
 		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto").
 		WithFields(
 			api.NewTestField("parent").WithType(api.TypezString),
 			api.NewTestField("page_size").WithType(api.TypezInt32),
@@ -629,7 +614,6 @@ func buildRestTestModel() *api.API {
 		)
 	listResp := api.NewTestMessage("ListWidgetsResponse").
 		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto").
 		WithFields(
 			api.NewTestField("widgets").WithMessageType(widgetMsg).WithRepeated().WithNumber(1),
 			api.NewTestField("next_page_token").WithType(api.TypezString).WithNumber(2),
@@ -684,7 +668,6 @@ func buildRestTestModel() *api.API {
 
 	svc := api.NewTestService("WidgetService").
 		WithPackage("google.cloud.widget.v1").
-		WithSourceFile("google/cloud/widget/v1/widget.proto").
 		WithDefaultHost("widget.googleapis.com").
 		WithAPIVersion("v1_20250101").
 		WithMethods(
@@ -706,5 +689,22 @@ func buildRestTestModel() *api.API {
 		},
 		nil,
 		[]*api.Service{svc},
-	)
+	).
+		WithSourceLocation("google.protobuf.Empty", "google/protobuf/empty.proto", 1).
+		WithSourceLocation("google.protobuf.BoolValue", "google/protobuf/wrappers.proto", 1).
+		WithSourceLocation("google.protobuf.Int32Value", "google/protobuf/wrappers.proto", 1).
+		WithSourceLocation("google.protobuf.StringValue", "google/protobuf/wrappers.proto", 1).
+		WithSourceLocation("google.longrunning.Operation", "google/longrunning/operations.proto", 1).
+		WithSourceLocation("google.longrunning.ListOperationsRequest", "google/longrunning/operations.proto", 1).
+		WithSourceLocation("google.longrunning.ListOperationsResponse", "google/longrunning/operations.proto", 1).
+		WithSourceLocation("google.cloud.widget.v1.Widget", "google/cloud/widget/v1/widget.proto", 1).
+		WithSourceLocation("google.cloud.widget.v1.WidgetMetadata", "google/cloud/widget/v1/widget.proto", 1).
+		WithSourceLocation("google.cloud.widget.v1.GetWidgetRequest", "google/cloud/widget/v1/widget.proto", 1).
+		WithSourceLocation("google.cloud.widget.v1.CreateWidgetRequest", "google/cloud/widget/v1/widget.proto", 1).
+		WithSourceLocation("google.cloud.widget.v1.UpdateWidgetRequest", "google/cloud/widget/v1/widget.proto", 1).
+		WithSourceLocation("google.cloud.widget.v1.ResetWidgetRequest", "google/cloud/widget/v1/widget.proto", 1).
+		WithSourceLocation("google.cloud.widget.v1.DeleteWidgetRequest", "google/cloud/widget/v1/widget.proto", 1).
+		WithSourceLocation("google.cloud.widget.v1.ListWidgetsRequest", "google/cloud/widget/v1/widget.proto", 1).
+		WithSourceLocation("google.cloud.widget.v1.ListWidgetsResponse", "google/cloud/widget/v1/widget.proto", 1).
+		WithSourceLocation("google.cloud.widget.v1.WidgetService", "google/cloud/widget/v1/widget.proto", 1)
 }

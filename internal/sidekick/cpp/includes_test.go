@@ -24,8 +24,7 @@ import (
 
 func TestServiceIncludeHelpers(t *testing.T) {
 	durationMsg := api.NewTestMessage("Duration").
-		WithPackage("google.protobuf").
-		WithSourceFile("google/protobuf/duration.proto")
+		WithPackage("google.protobuf")
 	labelMap := api.NewMapBuilder().
 		WithID(".google.cloud.widget.v1.WidgetRequest.LabelsEntry").
 		WithKey(api.NewTestField("key").WithType(api.TypezString)).
@@ -93,9 +92,10 @@ func TestServiceIncludeHelpers(t *testing.T) {
 	t.Run("grpc with mixins, WKT signature, map, pagination, deprecated field, and LRO", func(t *testing.T) {
 		svc := api.NewTestService("WidgetService").
 			WithPackage("google.cloud.widget.v1").
-			WithSourceFile("google/cloud/widget/v1/widget.proto").
 			WithMethods(createMethod, listMethod, lroMethod, locMixin, iamMixin, opsMixin)
-		model := api.NewTestAPI([]*api.Message{durationMsg, itemMsg, reqMsg, respMsg, opType, emptyMsg}, nil, []*api.Service{svc})
+		model := api.NewTestAPI([]*api.Message{durationMsg, itemMsg, reqMsg, respMsg, opType, emptyMsg}, nil, []*api.Service{svc}).
+			WithSourceLocation("google.protobuf.Duration", "google/protobuf/duration.proto", 1).
+			WithSourceLocation("google.cloud.widget.v1.WidgetService", "google/cloud/widget/v1/widget.proto", 1)
 		c := newTestCodec()
 		c.ProductPath = "google/cloud/widget/v1"
 		c.GenerateRestTransport = true
@@ -141,9 +141,10 @@ func TestServiceIncludeHelpers(t *testing.T) {
 			WithRawHTTP(&api.RawHTTPRule{Verb: "delete", Path: "/v1/{name=widgets/*}"})
 		svc := api.NewTestService("WidgetService").
 			WithPackage("google.cloud.widget.v1").
-			WithSourceFile("google/cloud/widget/v1/widget.proto").
 			WithMethods(noMixinLRO)
-		model := api.NewTestAPI([]*api.Message{durationMsg, itemMsg, reqMsg, respMsg, opType, emptyMsg}, nil, []*api.Service{svc})
+		model := api.NewTestAPI([]*api.Message{durationMsg, itemMsg, reqMsg, respMsg, opType, emptyMsg}, nil, []*api.Service{svc}).
+			WithSourceLocation("google.protobuf.Duration", "google/protobuf/duration.proto", 1).
+			WithSourceLocation("google.cloud.widget.v1.WidgetService", "google/cloud/widget/v1/widget.proto", 1)
 		c := newTestCodec()
 		c.ProductPath = "google/cloud/widget/v1"
 		if err := c.annotateModel(model); err != nil {
@@ -161,8 +162,7 @@ func TestServiceIncludeHelpers(t *testing.T) {
 
 	t.Run("rest-only compute HTTP LRO uses custom LRO headers and excludes grpc sources", func(t *testing.T) {
 		zoneOpsMsg := api.NewTestMessage("Operation").
-			WithPackage("google.cloud.compute.zone_operations.v1").
-			WithSourceFile("google/cloud/compute/zone_operations/v1/zone_operations.proto")
+			WithPackage("google.cloud.compute.zone_operations.v1")
 		disksMethod := api.NewTestMethod("Insert").
 			WithInput(reqMsg).
 			WithOutput(zoneOpsMsg).
@@ -170,9 +170,11 @@ func TestServiceIncludeHelpers(t *testing.T) {
 			WithRawHTTP(&api.RawHTTPRule{Verb: "post", Path: "/compute/v1/projects/{project}/zones/{zone}/disks"})
 		svc := api.NewTestService("Disks").
 			WithPackage("google.cloud.compute.disks.v1").
-			WithSourceFile("google/cloud/compute/disks/v1/disks.proto").
 			WithMethods(disksMethod)
-		model := api.NewTestAPI([]*api.Message{durationMsg, itemMsg, reqMsg, respMsg, zoneOpsMsg}, nil, []*api.Service{svc})
+		model := api.NewTestAPI([]*api.Message{durationMsg, itemMsg, reqMsg, respMsg, zoneOpsMsg}, nil, []*api.Service{svc}).
+			WithSourceLocation("google.protobuf.Duration", "google/protobuf/duration.proto", 1).
+			WithSourceLocation("google.cloud.compute.zone_operations.v1.Operation", "google/cloud/compute/zone_operations/v1/zone_operations.proto", 1).
+			WithSourceLocation("google.cloud.compute.disks.v1.Disks", "google/cloud/compute/disks/v1/disks.proto", 1)
 		c := newTestCodec()
 		c.ProductPath = "google/cloud/compute/disks/v1"
 		c.GenerateGrpcTransport = false
@@ -216,11 +218,14 @@ func TestServiceIncludeHelpers(t *testing.T) {
 
 func TestMixinHeaderPaths(t *testing.T) {
 	loc := api.NewTestMethod("GetLocation").
-		WithSourceServiceID(".google.cloud.location.Locations").
-		WithSourceFile("google/custom/location/locations.proto")
+		WithID(".google.custom.location.Locations.GetLocation").
+		WithSourceServiceID(".google.cloud.location.Locations")
 	iam := api.NewTestMethod("GetIamPolicy").WithSourceServiceID(".google.iam.v1.IAMPolicy")
 	ops := api.NewTestMethod("GetOperation").WithSourceServiceID(".google.longrunning.Operations")
 	unknown := api.NewTestMethod("Other").WithSourceServiceID(".google.other.Unknown")
+	svc := api.NewTestService("Svc").WithMethods(loc, iam, ops, unknown)
+	api.NewTestAPI(nil, nil, []*api.Service{svc}).
+		WithSourceLocation(".google.custom.location.Locations.GetLocation", "google/custom/location/locations.proto", 1)
 
 	got := mixinHeaderPaths([]*api.Method{nil, loc, iam, loc, unknown, ops}, true)
 	want := []string{

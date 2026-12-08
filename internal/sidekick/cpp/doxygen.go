@@ -68,35 +68,30 @@ func applyCommentSubstitutions(text string, subs []*config.CppCommentSubstitutio
 	return text
 }
 
-func lookupSymbolLocation(model *api.API, name string) (string, int, bool) {
+func lookupSymbolLocation(model *api.API, name string) api.SourceLocation {
 	if model == nil || name == "" {
-		return "", 0, false
+		return api.SourceLocation{}
 	}
-	if file, line, ok := model.SourceLocation(name); ok {
-		return file, line, true
+	if loc := model.SourceLocation(name); loc.File != "" {
+		return loc
 	}
 	parts := strings.Split(name, ".")
 	if len(parts) < 2 {
-		return "", 0, false
+		return api.SourceLocation{}
 	}
 	alt := strings.Join(slices.Delete(parts, len(parts)-2, len(parts)-1), ".")
 	return model.SourceLocation(alt)
 }
 
-func sourceLocationForMessage(model *api.API, msg *api.Message) (string, int, bool) {
+func sourceLocationForMessage(model *api.API, msg *api.Message) api.SourceLocation {
 	if msg == nil {
-		return "", 0, false
+		return api.SourceLocation{}
 	}
 	fullName := protoFullName(msg.ID())
-	if model != nil {
-		if file, line, ok := model.SourceLocation(fullName); ok {
-			return file, line, true
-		}
+	if loc := model.SourceLocation(fullName); loc.File != "" {
+		return loc
 	}
-	if msg.SourceFile() != "" {
-		return msg.SourceFile(), msg.SourceLine(), true
-	}
-	return "", 0, false
+	return msg.SourceLocation()
 }
 
 func resolveCommentReferences(comment string, model *api.API, isDiscovery bool) []commentReference {
@@ -116,14 +111,14 @@ func resolveCommentReferences(comment string, model *api.API, isDiscovery bool) 
 		if _, exists := seen[symbol]; exists {
 			continue
 		}
-		file, line, ok := lookupSymbolLocation(model, symbol)
-		if !ok {
+		loc := lookupSymbolLocation(model, symbol)
+		if loc.File == "" {
 			continue
 		}
 		seen[symbol] = commentReference{
 			Symbol:      symbol,
-			File:        file,
-			Line:        line,
+			File:        loc.File,
+			Line:        loc.Line,
 			IsDiscovery: isDiscovery,
 		}
 	}
@@ -176,14 +171,14 @@ func messageCommentReference(model *api.API, msg *api.Message, isDiscovery bool)
 	if msg == nil {
 		return nil
 	}
-	file, line, ok := sourceLocationForMessage(model, msg)
-	if !ok {
+	loc := sourceLocationForMessage(model, msg)
+	if loc.File == "" {
 		return nil
 	}
 	return &commentReference{
 		Symbol:      protoFullName(msg.ID()),
-		File:        file,
-		Line:        line,
+		File:        loc.File,
+		Line:        loc.Line,
 		IsDiscovery: isDiscovery,
 	}
 }
@@ -222,11 +217,11 @@ func lookupMessageOrLocation(model *api.API, fullName string, isDiscovery bool) 
 			return ref
 		}
 	}
-	if file, line, ok := model.SourceLocation(fullName); ok {
+	if loc := model.SourceLocation(fullName); loc.File != "" {
 		return &commentReference{
 			Symbol:      fullName,
-			File:        file,
-			Line:        line,
+			File:        loc.File,
+			Line:        loc.Line,
 			IsDiscovery: isDiscovery,
 		}
 	}

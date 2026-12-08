@@ -414,7 +414,7 @@ func (c *codec) annotateService(model *api.API, s *api.Service, mAnn *modelAnnot
 		return fmt.Errorf("%w: service %q", ErrMissingRetryableStatusCodes, effectiveName)
 	}
 	namespaces := buildNamespaces(c.ProductPath, c.NamespaceRoot)
-	protoFile := s.SourceFile()
+	protoFile := s.SourceLocation().File
 	if protoFile == "" {
 		protoFile = mAnn.ProtoFileName
 	}

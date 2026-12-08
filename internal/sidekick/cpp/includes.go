@@ -131,7 +131,7 @@ func (s *serviceAnnotations) MethodSignatureWKTIncludes() []string {
 				if protoFullName(msg.ID()) != "google.protobuf.Duration" {
 					continue
 				}
-				hdr := protoFileToHeaderPath(msg.SourceFile(), false)
+				hdr := protoFileToHeaderPath(msg.SourceLocation().File, false)
 				if hdr == "" {
 					hdr = "google/protobuf/duration.pb.h"
 				}

@@ -25,14 +25,14 @@ import (
 
 func TestAnalyzeLongrunningMethod(t *testing.T) {
 	lroOp := api.NewTestMessage("Operation").WithPackage("google.longrunning")
-	computeOp := api.NewTestMessage("Operation").WithPackage("google.cloud.cpp.compute.v1").
-		WithSourceFile("google/cloud/compute/v1/internal/common_016.proto").WithSourceLine(100)
-	respMsg := api.NewTestMessage("Widget").WithPackage("test.v1").
-		WithSourceFile("test/v1/widget.proto").WithSourceLine(22)
-	metaMsg := api.NewTestMessage("WidgetMetadata").WithPackage("test.v1").
-		WithSourceFile("test/v1/widget.proto").WithSourceLine(44)
+	computeOp := api.NewTestMessage("Operation").WithPackage("google.cloud.cpp.compute.v1")
+	respMsg := api.NewTestMessage("Widget").WithPackage("test.v1")
+	metaMsg := api.NewTestMessage("WidgetMetadata").WithPackage("test.v1")
 	svc := api.NewTestService("WidgetService").WithPackage("test.v1")
-	model := api.NewTestAPI([]*api.Message{lroOp, computeOp, respMsg, metaMsg}, nil, []*api.Service{svc})
+	model := api.NewTestAPI([]*api.Message{lroOp, computeOp, respMsg, metaMsg}, nil, []*api.Service{svc}).
+		WithSourceLocation("google.cloud.cpp.compute.v1.Operation", "google/cloud/compute/v1/internal/common_016.proto", 100).
+		WithSourceLocation("test.v1.Widget", "test/v1/widget.proto", 22).
+		WithSourceLocation("test.v1.WidgetMetadata", "test/v1/widget.proto", 44)
 
 	for _, test := range []struct {
 		name               string
@@ -157,7 +157,6 @@ func TestAnalyzeLongrunningService(t *testing.T) {
 	modelCancelReq := api.NewTestMessage("CancelOperationRequest").WithPackage("test.v1")
 	customOpsSvc := api.NewTestService("CustomOperations").
 		WithPackage("test.v1").
-		WithSourceFile("test/v1/operations.proto").
 		WithMethods(
 			api.NewTestMethod("GetOperation").
 				WithInput(modelGetReq).
@@ -168,7 +167,8 @@ func TestAnalyzeLongrunningService(t *testing.T) {
 				WithOutput(plainMsg).
 				WithRawHTTP(&api.RawHTTPRule{Verb: "post", Path: "/v1/projects/{project}/operations/{operation}:cancel"}),
 		)
-	opModel := api.NewTestAPI([]*api.Message{computeOp, plainMsg, modelGetReq, modelCancelReq}, nil, []*api.Service{customOpsSvc})
+	opModel := api.NewTestAPI([]*api.Message{computeOp, plainMsg, modelGetReq, modelCancelReq}, nil, []*api.Service{customOpsSvc}).
+		WithSourceLocation("test.v1.CustomOperations", "test/v1/operations.proto", 1)
 
 	for _, test := range []struct {
 		name           string

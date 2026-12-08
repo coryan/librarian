@@ -313,9 +313,9 @@ func buildHTTPLROFromModel(opSvc, respCpp string, model *api.API) (*longrunningS
 			return nil, false, fmt.Errorf("operation service %q: %w", opSvc, err)
 		}
 	}
-	protoFile := targetSvc.SourceFile()
+	protoFile := targetSvc.SourceLocation().File
 	if protoFile == "" {
-		protoFile = getMethod.InputType().SourceFile()
+		protoFile = getMethod.InputType().SourceLocation().File
 	}
 	return &longrunningServiceInfo{
 		IsHTTP:                     true,
