@@ -286,10 +286,3 @@ func formatConfig(cfg *config.Config) *config.Config {
 	}
 	return cfg
 }
-
-func normalizeOutputPath(p string) string {
-	if p == "" {
-		return ""
-	}
-	return filepath.ToSlash(filepath.Clean(p))
-}

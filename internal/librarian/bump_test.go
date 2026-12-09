@@ -24,6 +24,8 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/googleapis/librarian/internal/cache"
+	"github.com/googleapis/librarian/internal/command"
 	"github.com/googleapis/librarian/internal/config"
 	"github.com/googleapis/librarian/internal/git"
 	"github.com/googleapis/librarian/internal/sample"
@@ -1465,6 +1467,430 @@ func TestLibraryChanged(t *testing.T) {
 				t.Errorf("mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestDeriveNextVersion_Offboarded(t *testing.T) {
+	for _, test := range []struct {
+		name            string
+		language        string
+		currentVersion  string
+		versionOverride string
+		want            string
+	}{
+		{
+			name:           "rust GA bumps major",
+			language:       config.LanguageRust,
+			currentVersion: "1.13.0",
+			want:           "2.0.0",
+		},
+		{
+			name:           "rust pre-1.0 bumps minor despite DowngradePreGAChanges",
+			language:       config.LanguageRust,
+			currentVersion: "0.15.2",
+			want:           "0.16.0",
+		},
+		{
+			name:           "swift pre-1.0 bumps minor",
+			language:       config.LanguageSwift,
+			currentVersion: "0.4.0",
+			want:           "0.5.0",
+		},
+		{
+			name:           "swift GA bumps major",
+			language:       config.LanguageSwift,
+			currentVersion: "1.2.0",
+			want:           "2.0.0",
+		},
+		{
+			name:            "explicit version override takes precedence",
+			language:        config.LanguageRust,
+			currentVersion:  "1.13.0",
+			versionOverride: "3.0.0",
+			want:            "3.0.0",
+		},
+		{
+			name:            "explicit version override works from empty version",
+			language:        config.LanguageRust,
+			currentVersion:  "",
+			versionOverride: "0.1.0",
+			want:            "0.1.0",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			lib := &config.Library{
+				Name:       "example",
+				Version:    test.currentVersion,
+				Offboarded: true,
+			}
+			got, err := deriveNextVersion(lib, languageVersioningOptions[test.language], test.versionOverride)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(test.want, got); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestBump_OffboardedNonTombstone(t *testing.T) {
+	testhelper.RequireCommand(t, "git")
+	lib1Change := filepath.Join(sample.Lib1Output, "src", "lib.rs")
+	lib2Change := filepath.Join(sample.Lib2Output, "src", "lib.rs")
+
+	for _, test := range []struct {
+		name         string
+		args         []string
+		withChanges  []string
+		wantVersions map[string]string
+	}{
+		{
+			name:        "bump all skips offboarded library and bumps active library",
+			args:        []string{"librarian", "bump", "--all"},
+			withChanges: []string{lib1Change, lib2Change},
+			wantVersions: map[string]string{
+				sample.Lib1Name: sample.InitialVersion,
+				sample.Lib2Name: sample.NextVersion,
+			},
+		},
+		{
+			name:        "bump single offboarded library skips without modifying version",
+			args:        []string{"librarian", "bump", sample.Lib1Name},
+			withChanges: []string{lib1Change},
+			wantVersions: map[string]string{
+				sample.Lib1Name: sample.InitialVersion,
+				sample.Lib2Name: sample.InitialVersion,
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := sample.Config()
+			cfg.Libraries[0].Offboarded = true
+			testhelper.Setup(t, testhelper.SetupOptions{
+				Clone:       true,
+				Config:      cfg,
+				Tags:        []string{sample.InitialLib1Tag, sample.InitialLib2Tag},
+				WithChanges: test.withChanges,
+			})
+
+			if err := Run(t.Context(), test.args...); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := yaml.Read[config.Config](config.LibrarianYAML)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, lib := range got.Libraries {
+				if want, ok := test.wantVersions[lib.Name]; ok && lib.Version != want {
+					t.Errorf("library %s: got version %q, want %q", lib.Name, lib.Version, want)
+				}
+			}
+		})
+	}
+}
+
+func TestBump_OffboardedUnreleased(t *testing.T) {
+	testhelper.RequireCommand(t, "git")
+
+	for _, test := range []struct {
+		name        string
+		language    string
+		args        []string
+		wantVersion string
+	}{
+		{
+			name:        "rust bump all skips unreleased offboarded library",
+			language:    config.LanguageRust,
+			args:        []string{"librarian", "bump", "--all"},
+			wantVersion: "",
+		},
+		{
+			name:        "rust bump single skips unreleased offboarded library",
+			language:    config.LanguageRust,
+			args:        []string{"librarian", "bump", sample.Lib1Name},
+			wantVersion: "",
+		},
+		{
+			name:        "rust bump single with explicit version overrides skip",
+			language:    config.LanguageRust,
+			args:        []string{"librarian", "bump", sample.Lib1Name, "--version=0.1.0"},
+			wantVersion: "0.1.0",
+		},
+		{
+			name:        "swift bump all skips unreleased offboarded library",
+			language:    config.LanguageSwift,
+			args:        []string{"librarian", "bump", "--all"},
+			wantVersion: "",
+		},
+		{
+			name:        "swift bump single skips unreleased offboarded library",
+			language:    config.LanguageSwift,
+			args:        []string{"librarian", "bump", sample.Lib1Name},
+			wantVersion: "",
+		},
+		{
+			name:        "swift bump single with explicit version overrides skip",
+			language:    config.LanguageSwift,
+			args:        []string{"librarian", "bump", sample.Lib1Name, "--version=0.1.0"},
+			wantVersion: "0.1.0",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			stubExecutables(t, "cargo")
+			cfg := sample.Config()
+			cfg.Language = test.language
+			cfg.Libraries[0].Version = ""
+			cfg.Libraries[0].Offboarded = true
+			changeFile := filepath.Join(sample.Lib1Output, "src", "lib.rs")
+			tag := sample.InitialLegacyRustTag
+			if test.language == config.LanguageSwift {
+				changeFile = filepath.Join(sample.Lib1Output, "Package.swift")
+				tag = sample.InitialSwiftTag
+			}
+			testhelper.Setup(t, testhelper.SetupOptions{
+				Clone:       true,
+				Config:      cfg,
+				Tags:        []string{tag},
+				WithChanges: []string{changeFile},
+			})
+
+			if err := Run(t.Context(), test.args...); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := yaml.Read[config.Config](config.LibrarianYAML)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lib, err := FindLibrary(got, sample.Lib1Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if lib.Version != test.wantVersion {
+				t.Errorf("got version %q, want %q", lib.Version, test.wantVersion)
+			}
+		})
+	}
+}
+
+func TestOffboardBumpLifecycle_Rust(t *testing.T) {
+	testhelper.RequireCommand(t, "git")
+	stubExecutables(t, "cargo", "taplo")
+
+	const libName = "google-cloud-beyondcorp-appconnections-v1"
+	libDir := filepath.Join("src", "generated", "cloud", "beyondcorp", "appconnections", "v1")
+	setupBareRemoteRepo(t)
+
+	testhelper.AddCrate(t, libDir, libName)
+	initialCargo := strings.Replace(fmt.Sprintf(testhelper.InitialCargoContents, libName), `version = "1.0.0"`, `version = "1.13.0"`, 1)
+	if err := os.WriteFile(filepath.Join(libDir, "Cargo.toml"), []byte(initialCargo), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{
+		Language: config.LanguageRust,
+		Sources: &config.Sources{
+			Googleapis: &config.Source{Commit: "abc", SHA256: "def"},
+		},
+		Default: &config.Default{Output: "src/generated"},
+		Libraries: []*config.Library{
+			{
+				Name:          libName,
+				Version:       "1.13.0",
+				CopyrightYear: "2025",
+			},
+		},
+	}
+	if err := yaml.Write(config.LibrarianYAML, cfg); err != nil {
+		t.Fatal(err)
+	}
+	testhelper.RunGit(t, "add", ".")
+	testhelper.RunGit(t, "commit", "-m", "initial release")
+	testhelper.RunGit(t, "push", config.RemoteUpstream, config.BranchMain)
+	testhelper.RunGit(t, "tag", "v2026-01-01")
+	testhelper.RunGit(t, "push", config.RemoteUpstream, "v2026-01-01")
+
+	// Offboard and generate tombstone without protos.
+	if err := Run(t.Context(), "librarian", "offboard", libName); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(t.Context(), "librarian", "generate", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	testhelper.RunGit(t, "add", ".")
+	testhelper.RunGit(t, "commit", "-m", "chore: offboard library")
+
+	// First bump includes tombstoned library with major bump (1.13.0 -> 2.0.0).
+	if err := Run(t.Context(), "librarian", "bump", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	assertLibraryVersion(t, libName, "2.0.0")
+	cargoBytes, err := os.ReadFile(filepath.Join(libDir, "Cargo.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(cargoBytes), `version                = "2.0.0"`) {
+		t.Errorf("Cargo.toml not bumped to 2.0.0:\n%s", cargoBytes)
+	}
+	testhelper.RunGit(t, "add", ".")
+	testhelper.RunGit(t, "commit", "-m", "chore: release 2.0.0")
+
+	// Re-running bump before tagging is idempotent.
+	if err := Run(t.Context(), "librarian", "bump", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	assertLibraryVersion(t, libName, "2.0.0")
+	if err := git.AssertGitStatusClean(t.Context(), command.Git); err != nil {
+		t.Fatalf("expected clean git status after idempotent bump: %v", err)
+	}
+
+	// Publish/tag release on upstream/main; subsequent bump excludes tombstone.
+	testhelper.RunGit(t, "push", config.RemoteUpstream, config.BranchMain)
+	testhelper.RunGit(t, "tag", "v2026-02-01")
+	testhelper.RunGit(t, "push", config.RemoteUpstream, "v2026-02-01")
+	if err := Run(t.Context(), "librarian", "bump", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	assertLibraryVersion(t, libName, "2.0.0")
+	if err := git.AssertGitStatusClean(t.Context(), command.Git); err != nil {
+		t.Fatalf("expected clean git status after post-tag bump: %v", err)
+	}
+
+	// Changing a tombstone file after tagging includes it again.
+	writeFileAndCommit(t, filepath.Join(libDir, "README.md"), []byte("# Updated tombstone\n"), "docs: update tombstone")
+	if err := Run(t.Context(), "librarian", "bump", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	assertLibraryVersion(t, libName, "3.0.0")
+}
+
+func TestOffboardBumpLifecycle_Swift(t *testing.T) {
+	testhelper.RequireCommand(t, "git")
+	t.Setenv(cache.EnvLibrarianBin, t.TempDir())
+	stubExecutables(t, "swift-format")
+
+	const (
+		preGALib = "google-cloud-timeseriesinsights-v1"
+		gaLib    = "google-cloud-tpu-v2"
+	)
+	preGADir := filepath.Join("generated", "swift-"+preGALib)
+	gaDir := filepath.Join("generated", "swift-"+gaLib)
+	setupBareRemoteRepo(t)
+
+	testhelper.AddSwiftPackage(t, preGADir, "GoogleCloudTimeseriesInsightsV1")
+	testhelper.AddSwiftPackage(t, gaDir, "GoogleCloudTpuV2")
+	cfg := &config.Config{
+		Language: config.LanguageSwift,
+		Sources: &config.Sources{
+			Googleapis: &config.Source{Commit: "abc", SHA256: "def"},
+		},
+		Default: &config.Default{Output: "generated"},
+		Libraries: []*config.Library{
+			{
+				Name:          preGALib,
+				Version:       "0.4.0",
+				CopyrightYear: "2026",
+				Swift: &config.SwiftPackage{
+					LibraryNameOverride: "GoogleCloudTimeseriesInsightsV1",
+				},
+			},
+			{
+				Name:          gaLib,
+				Version:       "1.2.0",
+				CopyrightYear: "2026",
+			},
+		},
+	}
+	if err := yaml.Write(config.LibrarianYAML, cfg); err != nil {
+		t.Fatal(err)
+	}
+	testhelper.RunGit(t, "add", ".")
+	testhelper.RunGit(t, "commit", "-m", "initial release")
+	testhelper.RunGit(t, "push", config.RemoteUpstream, config.BranchMain)
+	testhelper.RunGit(t, "tag", "v2026-01-01")
+	testhelper.RunGit(t, "push", config.RemoteUpstream, "v2026-01-01")
+
+	// Offboard both libraries and generate tombstones without protos.
+	if err := Run(t.Context(), "librarian", "offboard", preGALib); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(t.Context(), "librarian", "offboard", gaLib); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(t.Context(), "librarian", "generate", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	testhelper.RunGit(t, "add", ".")
+	testhelper.RunGit(t, "commit", "-m", "chore: offboard swift libraries")
+
+	// First bump includes both: 0.4.0 -> 0.5.0 (pre-GA minor) and 1.2.0 -> 2.0.0 (GA major).
+	if err := Run(t.Context(), "librarian", "bump", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	assertLibraryVersion(t, preGALib, "0.5.0")
+	assertLibraryVersion(t, gaLib, "2.0.0")
+	if err := Run(t.Context(), "librarian", "generate", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	testhelper.RunGit(t, "add", ".")
+	testhelper.RunGit(t, "commit", "-m", "chore: bump versions")
+
+	// Re-running bump before tagging is idempotent.
+	if err := Run(t.Context(), "librarian", "bump", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	assertLibraryVersion(t, preGALib, "0.5.0")
+	assertLibraryVersion(t, gaLib, "2.0.0")
+	if err := git.AssertGitStatusClean(t.Context(), command.Git); err != nil {
+		t.Fatalf("expected clean git status after idempotent bump: %v", err)
+	}
+
+	// Tag release on upstream/main; subsequent bump excludes both tombstones.
+	testhelper.RunGit(t, "push", config.RemoteUpstream, config.BranchMain)
+	testhelper.RunGit(t, "tag", "v2026-02-01")
+	testhelper.RunGit(t, "push", config.RemoteUpstream, "v2026-02-01")
+	if err := Run(t.Context(), "librarian", "bump", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	assertLibraryVersion(t, preGALib, "0.5.0")
+	assertLibraryVersion(t, gaLib, "2.0.0")
+	if err := git.AssertGitStatusClean(t.Context(), command.Git); err != nil {
+		t.Fatalf("expected clean git status after post-tag bump: %v", err)
+	}
+
+	// Modifying one tombstone file after tagging includes only that library.
+	writeFileAndCommit(t, filepath.Join(preGADir, "README.md"), []byte("# Updated tombstone\n"), "docs: update pre-GA tombstone")
+	if err := Run(t.Context(), "librarian", "bump", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	assertLibraryVersion(t, preGALib, "0.6.0")
+	assertLibraryVersion(t, gaLib, "2.0.0")
+}
+
+func setupBareRemoteRepo(t *testing.T) {
+	t.Helper()
+	bareDir := t.TempDir()
+	if err := command.Run(t.Context(), command.Git, "init", "--bare", "-b", config.BranchMain, bareDir); err != nil {
+		t.Fatal(err)
+	}
+	workDir := t.TempDir()
+	testhelper.ContinueInNewGitRepository(t, workDir)
+	testhelper.RunGit(t, "remote", "add", config.RemoteUpstream, bareDir)
+}
+
+func assertLibraryVersion(t *testing.T, libraryName, want string) {
+	t.Helper()
+	cfg, err := yaml.Read[config.Config](config.LibrarianYAML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib, err := FindLibrary(cfg, libraryName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lib.Version != want {
+		t.Errorf("library %s: got version %q, want %q", libraryName, lib.Version, want)
 	}
 }
 
