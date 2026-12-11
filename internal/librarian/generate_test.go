@@ -598,6 +598,39 @@ func TestGenerate_OffboardedNonTombstone(t *testing.T) {
 			nilSources: true,
 			wantErr:    errSkipGenerate,
 		},
+		{
+			name: "single preview variant inherits parent skip_generate",
+			args: []string{"librarian", "generate", "old-lib-preview"},
+			libraries: []*config.Library{
+				{
+					Name:         "old-lib",
+					Output:       "old",
+					SkipGenerate: true,
+					Preview: &config.Library{
+						Output: "old-preview",
+					},
+				},
+			},
+			nilSources: true,
+			wantErr:    errSkipGenerate,
+		},
+		{
+			name: "single preview variant parent skip_generate takes precedence over offboarded",
+			args: []string{"librarian", "generate", "old-lib-preview"},
+			libraries: []*config.Library{
+				{
+					Name:         "old-lib",
+					Output:       "old",
+					SkipGenerate: true,
+					Offboarded:   true,
+					Preview: &config.Library{
+						Output: "old-preview",
+					},
+				},
+			},
+			nilSources: true,
+			wantErr:    errSkipGenerate,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			tempDir := t.TempDir()

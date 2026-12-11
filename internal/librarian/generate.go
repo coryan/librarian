@@ -147,10 +147,7 @@ func runGenerate(ctx context.Context, cfg *config.Config, all bool, libraryName 
 			if lib.Name != baseName {
 				continue
 			}
-			if isPreview && lib.Preview != nil && lib.Preview.SkipGenerate {
-				return fmt.Errorf("%w: %q", errSkipGenerate, libraryName)
-			}
-			if !isPreview && lib.SkipGenerate {
+			if lib.SkipGenerate || (isPreview && lib.Preview != nil && lib.Preview.SkipGenerate) {
 				return fmt.Errorf("%w: %q", errSkipGenerate, libraryName)
 			}
 			slog.Info("skipping offboarded library", "library", libraryName)
@@ -470,6 +467,9 @@ func shouldGenerate(language string, lib *config.Library, all bool, libraryName 
 	if !all && lib.Name != trimPreviewName(libraryName) {
 		return false
 	}
+	if lib.SkipGenerate {
+		return false
+	}
 	if isPreview {
 		if lib.Preview != nil && lib.Preview.SkipGenerate {
 			return false
@@ -478,9 +478,6 @@ func shouldGenerate(language string, lib *config.Library, all bool, libraryName 
 			return false
 		}
 		return true
-	}
-	if lib.SkipGenerate {
-		return false
 	}
 	if !supportsTombstone(language) && lib.Offboarded {
 		return false
